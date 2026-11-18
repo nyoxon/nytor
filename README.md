@@ -179,9 +179,6 @@ The sanitizer build runs the same tests with AddressSanitizer and UBSan:
 make test-sanitize
 ```
 
-The tests cover `Result`, UTF-8 decoding, and file I/O without launching the
-interactive editor. They create and remove their fixtures in a temporary
-directory.
 
 ## Installation
 
@@ -326,8 +323,6 @@ man nyt
 - The editor assumes it is dealing with seekable files (ex: regular files).
 
 - There is no hex mode.
-
-- There is no tilde expansion (inside the prompt).
 
 - The program currently doesn't handle huge files very well: that is,
 it will use a lot of memory if that happens.

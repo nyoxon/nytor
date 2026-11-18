@@ -1,303 +1,210 @@
 #include <stdio.h>
 #include <string.h>
-#include <sys/param.h>
+#include <unistd.h>
 
 #include "window/render.h"
 
-void window_move_screen_cursor(const Window* w);
 static void move_terminal_cursor(size_t x, size_t y);
 
-static size_t draw_textu8
-(
-	const char* text,
-	size_t horizontal_limit
-);
-
-static size_t interval_overlap_width
-(
-	size_t a_begin, size_t a_end,
-	size_t b_begin, size_t b_end
-)
-{
-	size_t begin = MAX(a_begin, b_begin);
-	size_t end = MIN(a_end, b_end);
-
-	return MAX(end - begin, 0);
+static void write_spaces(size_t count) {
+	static const char spaces[] =
+		"                                                                ";
+	while (count > 0) {
+		size_t chunk = count < sizeof(spaces) - 1
+			? count : sizeof(spaces) - 1;
+		write(STDOUT_FILENO, spaces, chunk);
+		count -= chunk;
+	}
 }
 
-void window_draw
-(
+static void draw_border_line(
+	const Window* w,
+	const struct window_color* color,
+	size_t y,
+	uint32_t left_corner,
+	uint32_t right_corner,
+	const char* indicator
+) {
+	size_t width = window_width(w);
+	size_t indicator_size = indicator ? strlen(indicator) : 0;
+	size_t start = (indicator_size < width)
+		? (width - indicator_size) / 2 : 0;
+	size_t i = 0;
+
+	move_terminal_cursor(w->pos.x, y);
+	write_color(&color->border);
+	u32_print_cp(left_corner);
+
+	while (i < width) {
+		if (indicator_size > 0 && i == start) {
+			size_t printed = indicator_size < width - i
+				? indicator_size : width - i;
+			write(STDOUT_FILENO, indicator, printed);
+			i += printed;
+		}
+		else {
+			u32_print_cp(HORIZONTAL);
+			i++;
+		}
+	}
+
+	u32_print_cp(right_corner);
+}
+
+static void draw_window_row(
+	const Window* w,
+	const struct window_color* color,
+	size_t screen_y
+) {
+	size_t width = window_width(w);
+	size_t row = w->view.row_offset + screen_y;
+	size_t left = w->view.col_offset;
+	size_t right = left + width;
+	size_t rendered_cells = 0;
+
+	move_terminal_cursor(w->pos.x, w->pos.y + screen_y + 1);
+	write_color(&color->border);
+	u32_print_cp(VERTICAL);
+
+	if (row < w->content.size) {
+		const u32string* text = vector_get_const(&w->content, row);
+		size_t text_size = u32string_size(text);
+		size_t text_x = 0;
+
+		write_color(row == w->cursor.pos.y
+			? &color->current_line : &color->text);
+
+		for (size_t i = 0; i < text_size; i++) {
+			uint32_t c = u32string_char(text, i);
+			size_t cell_width = char_screen_width(c, text_x, w->tab_size);
+			size_t end = text_x + cell_width;
+
+			if (cell_width == 0) {
+				if (text_x >= left && text_x < right) {
+					u32_print_cp(c);
+				}
+				continue;
+			}
+
+			if (end <= left) {
+				text_x = end;
+				continue;
+			}
+			if (text_x >= right) break;
+
+			size_t visible_start = text_x > left ? text_x : left;
+			size_t visible_end = end < right ? end : right;
+			size_t visible_width = visible_end - visible_start;
+			int clipped = text_x < left || end > right;
+
+			if (c == U'\t' || clipped || !u32_is_printable(c)) {
+				write_spaces(visible_width);
+				rendered_cells += visible_width;
+			}
+			else {
+				u32_print_cp(c);
+				rendered_cells += cell_width;
+			}
+
+			text_x = end;
+		}
+	}
+	else {
+		write_color(&color->text);
+	}
+
+	if (rendered_cells < width) write_spaces(width - rendered_cells);
+	reset_color();
+	write_color(&color->border);
+	u32_print_cp(VERTICAL);
+}
+
+int window_cursor_is_visible(const Window* w) {
+	if (!w || w->content.size == 0 || window_width(w) == 0 ||
+		window_height(w) == 0 || w->cursor.pos.y >= w->content.size ||
+		w->cursor.pos.y < w->view.row_offset ||
+		w->cursor.pos.y - w->view.row_offset >= window_height(w))
+	{
+		return 0;
+	}
+
+	size_t x = window_cursor_screen_x(w);
+	return x >= w->view.col_offset &&
+		x - w->view.col_offset < window_width(w);
+}
+
+void window_draw(
 	const Window* w,
 	const struct window_color* color
-) 
-{
-	Position pos = w->pos;
-
-	size_t max_width = w->tsize.cols;
-	size_t max_height = w->tsize.rows;
-
+) {
 	size_t width = window_width(w);
 	size_t height = window_height(w);
 
-	if (pos.x > max_width || pos.y > max_height) {
+	if (width == 0 || height == 0 ||
+		w->tsize.cols < width + 2 || w->tsize.rows < height + 2 ||
+		w->pos.x > w->tsize.cols - width - 2 ||
+		w->pos.y > w->tsize.rows - height - 2)
+	{
 		return;
 	}
 
-	move_terminal_cursor(pos.x, pos.y);
-
-	write_color(&color->border);
-	u32_print_cp(UP_LEFT);
-
-	size_t screen_rows = MIN(max_height - pos.y, height);
-	size_t screen_cols = MIN(max_width - pos.x, width);
-
-	size_t middle;
-	char tmp[64];
+	char top_indicator[64];
+	char bottom_indicator[64];
+	const char* top = NULL;
+	const char* bottom = NULL;
 
 	if (w->view.row_offset > 0) {
-		sprintf(tmp, "+%zu", w->view.row_offset);
-		middle = (width - strlen(tmp)) / 2;
+		snprintf(top_indicator, sizeof(top_indicator), "+%zu", w->view.row_offset);
+		top = top_indicator;
+	}
+	if (w->content.size > w->view.row_offset + height) {
+		snprintf(bottom_indicator, sizeof(bottom_indicator), "+%zu",
+			w->content.size - (w->view.row_offset + height));
+		bottom = bottom_indicator;
 	}
 
-	else {
-		middle = width; // never reach
-		tmp[0] = '\0';
+	draw_border_line(w, color, w->pos.y, UP_LEFT, UP_RIGHT, top);
+	for (size_t y = 0; y < height; y++) {
+		draw_window_row(w, color, y);
 	}
-
-	for (size_t i = 0; i < screen_cols; i++) {
-		if (i == middle) {
-			size_t printed = draw_textu8(tmp, screen_cols);
-			i += printed;
-		}
-
-		u32_print_cp(HORIZONTAL);
-	}
-
-	if (pos.x + width <= max_width) {
-		u32_print_cp(UP_RIGHT);
-	}
-
-
-	const Vector* content = &w->content;
-
-	uint32_t u32buf[screen_cols];
-	size_t codepoints = 0;
-
-	for (size_t y = 0; y < screen_rows; y++) {
-		move_terminal_cursor(pos.x, pos.y + y + 1);
-		u32_print_cp(VERTICAL);
-
-		size_t window_row = y + w->view.row_offset;
-
-		reset_color();
-
-		if (window_row < content->size) {
-			if (window_row == w->cursor.pos.y) {
-				write_color(&color->current_line);
-			}
-
-			else {
-				write_color(&color->text);
-			}
-
-			const u32string* text = vector_get_const(content, window_row);
-			size_t size = u32string_size(text);
-
-			size_t cursor_screen_x = 0;
-
-			for (size_t x = 0; x < size; x++) {
-				uint32_t c = u32string_char(text, x);
-
-				size_t width = char_screen_width(
-					c,
-					cursor_screen_x,
-					w->tab_size
-				);
-
-				if (cursor_screen_x + width <= w->view.col_offset) {
-					cursor_screen_x += width;
-					continue;
-				}
-
-				if (cursor_screen_x >= w->view.col_offset + screen_cols) {
-					if (codepoints > 0) {
-						u32_print(u32buf, codepoints);
-						codepoints = 0;
-					}
-
-					break;
-				}
-
-				// substitutes ' ' by '.'
-				if (c == U' ') {
-					u32buf[codepoints++] = ' ';
-				}
-
-				// print on screen
-				else if (c == U'\t') {
-					size_t visible = interval_overlap_width(
-						cursor_screen_x, cursor_screen_x + width,
-						w->view.col_offset,
-						w->view.col_offset + screen_cols
-					);
-
-					uint32_t to_print = ' ';
-
-					for (size_t i = 0; i < visible; i++) {
-						u32buf[codepoints++] = to_print; 
-					}
-				}
-
-				else {
-					u32buf[codepoints++] = c;
-				}
-
-				if (x == size - 1 || codepoints == size) {
-					u32_print(u32buf, codepoints);
-
-					codepoints = 0;
-				}
-
-				cursor_screen_x += width;
-			}
-			
-			size_t screen_x = 
-			(cursor_screen_x > w->view.col_offset)
-				? cursor_screen_x - w->view.col_offset
-				: 0;
-			
-			if (screen_x < screen_cols) {
-				size_t remaining = screen_cols - screen_x;
-				
-				if (remaining > 0) {
-					char buf[remaining];
-					memset(buf, ' ', remaining);
-					
-					write(STDOUT_FILENO, buf, remaining);
-				}
-			}
-		}
-
-		else {
-			write_color(&color->text);
-
-			char buf[screen_cols];
-			memset(buf, ' ', screen_cols);
-
-			write(STDOUT_FILENO, buf, screen_cols);
-		}
-
-		reset_color();
-		
-		write_color(&color->border);
-		if (pos.x + window_width(w) <= max_width) {
-			u32_print_cp(VERTICAL);
-		}
-	}
-
-	if (pos.y + window_height(w) <= max_height) {
-		move_terminal_cursor(pos.x, pos.y + 1 + window_height(w));
-
-		u32_print_cp(DOWN_LEFT);
-
-		if (content->size > screen_rows + w->view.row_offset) {
-			sprintf(tmp, "+%zu", content->size - 
-				(screen_rows + w->view.row_offset));
-
-			middle = (window_width(w) - strlen(tmp)) / 2;
-		}
-
-		else {
-			middle = window_width(w);
-			tmp[0] = '\0';
-		}
-
-		for (size_t i = 0; i < screen_cols; i++) {
-			if (i == middle) 
-			{
-				size_t printed = draw_textu8(tmp, screen_cols);
-
-				i += printed;
-			}
-
-			u32_print_cp(HORIZONTAL);
-		}
-
-		if (pos.x + window_width(w) <= max_width) {
-			u32_print_cp(DOWN_RIGHT);
-		}
-	}
+	draw_border_line(w, color, w->pos.y + height + 1,
+		DOWN_LEFT, DOWN_RIGHT, bottom);
 
 	reset_color();
 	window_move_screen_cursor(w);
 }
 
 void window_move_screen_cursor(const Window* w) {
-	size_t cursor_screen_x = window_cursor_screen_x(w);
+	if (!window_cursor_is_visible(w)) return;
 
-	Position screen_cursor = (Position) {
-		cursor_screen_x + w->pos.x + 1 - w->view.col_offset,
-		w->pos.y + w->cursor.pos.y + 1 - w->view.row_offset		
-	};
-
-	move_terminal_cursor(screen_cursor.x, screen_cursor.y);
+	size_t x = window_cursor_screen_x(w) - w->view.col_offset;
+	size_t y = w->cursor.pos.y - w->view.row_offset;
+	move_terminal_cursor(w->pos.x + 1 + x, w->pos.y + 1 + y);
 }
 
 void window_clamp_cursor_to_view(Window* w) {
-	const u32string* line = vector_get_const(
-		&w->content,
-		w->cursor.pos.y
-	);
+	if (w->content.size == 0 || window_width(w) == 0) return;
+	if (w->cursor.pos.y >= w->content.size) {
+		w->cursor.pos.y = w->content.size - 1;
+	}
 
-	size_t cursor_screen_x = file_to_screen_x(
-		line,
-		w->cursor.pos.x,
-		w->tab_size
-	);
-
+	const u32string* line = vector_get_const(&w->content, w->cursor.pos.y);
+	size_t cursor_x = file_to_screen_x(line, w->cursor.pos.x, w->tab_size);
 	size_t left = w->view.col_offset;
-	size_t right = left + window_width(w) - 1;
+	size_t width = window_width(w);
 
-	if (cursor_screen_x < left) {
-		w->cursor.pos.x = screen_to_file_x(
-			line,
-			left,
-			w->tab_size
-		);
-
-		window_sync_cursor(w);
+	if (cursor_x < left) {
+		w->cursor.pos.x = screen_to_file_x(line, left, w->tab_size);
 	}
-
-	else if (cursor_screen_x > right) {
-		w->cursor.pos.x = screen_to_file_x(
-			line,
-			right,
-			w->tab_size
-		);
-
-		window_sync_cursor(w);
+	else if (cursor_x - left >= width) {
+		w->cursor.pos.x = screen_to_file_x(line, left + width - 1, w->tab_size);
 	}
+	window_sync_cursor(w);
 }
 
 static void move_terminal_cursor(size_t x, size_t y) {
 	char buf[32];
 	int len = snprintf(buf, sizeof(buf), "\033[%zu;%zuH", y + 1, x + 1);
-	write(STDOUT_FILENO, buf, len);
-}
-
-static size_t draw_textu8
-(
-	const char* text,
-	size_t horizontal_limit
-)
-{
-	if (horizontal_limit > strlen(text)) {
-		horizontal_limit = strlen(text);
-	}
-
-	for (size_t i = 0; i < horizontal_limit; i++) {
-		write(STDOUT_FILENO, &text[i], 1);
-	}
-
-	return horizontal_limit;
+	if (len > 0) write(STDOUT_FILENO, buf,
+		(size_t) len < sizeof(buf) ? (size_t) len : sizeof(buf));
 }

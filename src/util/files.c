@@ -6,6 +6,8 @@
 #include <unistd.h>
 #include <libgen.h>
 #include <limits.h>
+#include <stdint.h>
+#include <errno.h>
 #include <sys/stat.h>
 #include <assert.h>
 
@@ -374,26 +376,47 @@ int isdir(const char* path) {
 		return 0;
 	}
 
-	if (strlen(path) > 1 && path[0] == '~' && path[1] == '/') {
-		char* home = getenv("HOME");
-
-		if (home) {
-			strcat(home, path + 1);
-			path = home;
-		}
-	}
+	char* expanded = expand_home_path(path);
+	if (!expanded) return 0;
+	path = expanded;
 
 	struct stat st;
+	int result = stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+	free(expanded);
+	return result;
+}
 
-	if (stat(path, &st) == -1) {
-		return 0;
+char* expand_home_path(const char* path) {
+	if (!path) {
+		errno = EINVAL;
+		return NULL;
 	}
 
-	if (S_ISDIR(st.st_mode)) {
-		return 1;
+	if (path[0] != '~' || (path[1] != '\0' && path[1] != '/')) {
+		return strdup(path);
 	}
 
-	return 0;
+	const char* home = getenv("HOME");
+	if (!home) {
+		errno = ENOENT;
+		return NULL;
+	}
+
+	size_t home_size = strlen(home);
+	size_t suffix_size = strlen(path + 1);
+	if (home_size > SIZE_MAX - suffix_size - 1) {
+		errno = ENAMETOOLONG;
+		return NULL;
+	}
+
+	char* expanded = malloc(home_size + suffix_size + 1);
+	if (!expanded) {
+		return NULL;
+	}
+
+	memcpy(expanded, home, home_size);
+	memcpy(expanded + home_size, path + 1, suffix_size + 1);
+	return expanded;
 }
 
 double timespec_ms

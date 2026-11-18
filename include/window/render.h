@@ -18,6 +18,7 @@ void window_draw
 );
 
 void window_move_screen_cursor(const Window* w);
+int window_cursor_is_visible(const Window* w);
 void window_clamp_cursor_to_view(Window* w);
 
 #endif

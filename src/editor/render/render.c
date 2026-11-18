@@ -476,7 +476,15 @@ void editor_render(Editor* editor) {
 	}
 
 
-	if (editor->config.cursor_follow_scroll ||
+	if (editor->has_window) {
+		if (window_cursor_is_visible(&editor->window)) {
+			show_cursor();
+		}
+		else {
+			hide_cursor();
+		}
+	}
+	else if (editor->config.cursor_follow_scroll ||
 		(editor->cursor.pos.y >= editor->view.row_offset &&
 		editor->cursor.pos.y < screen_rows + editor->view.row_offset &&
 		editor->cursor.pos.x >= editor->view.col_offset &&

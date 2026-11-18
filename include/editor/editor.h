@@ -66,6 +66,8 @@ typedef struct {
 
 	int has_window;
 	Window window;
+	int autocomp_prompt_type;
+	size_t autocomp_prompt_prefix_start;
 } Editor;
 
 

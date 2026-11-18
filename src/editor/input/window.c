@@ -32,7 +32,7 @@ int editor_handle_window_input
 		break;
 	}
 
-	if (editor->has_window) {
+	if (editor->has_window && editor->window.content.size > 0) {
 		const u32string* line = vector_get_const(
 			&editor->window.content,
 			editor->window.cursor.pos.y
@@ -148,7 +148,8 @@ static void window_mouse_move_cursor
 	struct mouse_event mouse
 )
 {
-	if (mouse.x < 0 || mouse.y < 1) {
+	if (mouse.x < 0 || mouse.y < 1 || w->content.size == 0 ||
+		window_width(w) == 0 || window_height(w) == 0) {
 		return;
 	}
 

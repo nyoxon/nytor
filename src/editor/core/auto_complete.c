@@ -14,7 +14,6 @@
 #include "util/files.h"
 #include "util/types/hash.h"
 
-#define MATCHES_CAPACITY 128
 #define LOC_FACTOR 0.25
 #define LOC_DECAI 20
 #define LOC_PROP 0.5
@@ -26,9 +25,32 @@ static int u32string_cmp(const void* a, const void* b) {
 	const u32string* sa = a;
 	const u32string* sb = b;
 
-	int ret = (int) u32string_size(sa) - (int) u32string_size(sb);
+	size_t a_size = u32string_size(sa);
+	size_t b_size = u32string_size(sb);
+	size_t common_size = (a_size < b_size) ? a_size : b_size;
 
-	return ret;
+	for (size_t i = 0; i < common_size; i++) {
+		uint32_t a_char = u32string_char(sa, i);
+		uint32_t b_char = u32string_char(sb, i);
+		if (a_char != b_char) {
+			return (a_char > b_char) - (a_char < b_char);
+		}
+	}
+
+	return (a_size > b_size) - (a_size < b_size);
+}
+
+static int utf8_prefix_matches(const u32string* prefix, const char* candidate) {
+	u32string decoded = u32string_from(candidate);
+	size_t prefix_size = u32string_size(prefix);
+	int matches = u32string_size(&decoded) >= prefix_size;
+
+	for (size_t i = 0; matches && i < prefix_size; i++) {
+		matches = u32string_char(prefix, i) == u32string_char(&decoded, i);
+	}
+
+	u32string_free(&decoded);
+	return matches;
 }
 
 static void get_cmd_candidates(Vector* candidates, const u32string* string) {
@@ -41,7 +63,7 @@ static void get_cmd_candidates(Vector* candidates, const u32string* string) {
 			continue;
 		}
 
-		if (u32string_equalnu8(string, cmd_name, string_size)) {
+		if (utf8_prefix_matches(string, cmd_name)) {
 			u32string candidate = u32string_from(cmd_name);
 
 			vector_push(candidates, &candidate);
@@ -111,7 +133,14 @@ static void get_file_candidates
 		return;
 	}
 
-	DIR* dir = opendir(dirname);
+	char* lookup_dir = expand_home_path(dirname);
+	if (!lookup_dir) {
+		free(filename);
+		free(dirname);
+		return;
+	}
+	DIR* dir = opendir(lookup_dir);
+	free(lookup_dir);
 
 	if (!dir) {
 		free(filename);
@@ -121,7 +150,14 @@ static void get_file_candidates
 	}
 
 	struct dirent* entry;
-	size_t filename_size = strlen(filename);
+	const uint32_t* prefix = u32string_into_ptr_const(string);
+	size_t prefix_size = u32string_size(string);
+	uint32_t* slash = u32string_rchr(string, U'/');
+	if (slash) {
+		size_t offset = (size_t)(slash - prefix) + 1;
+		prefix += offset;
+		prefix_size -= offset;
+	}
 
 	while ((entry = readdir(dir)) != NULL) {
 		if (strcmp(entry->d_name, ".") == 0 ||
@@ -130,10 +166,16 @@ static void get_file_candidates
 			continue;
 		} 
 
-		if (strncmp(filename, entry->d_name, filename_size) == 0) {
+		u32string filename_candidate = u32string_from(entry->d_name);
+		int matches = u32string_size(&filename_candidate) >= prefix_size;
+		for (size_t i = 0; matches && i < prefix_size; i++) {
+			matches = prefix[i] == u32string_char(&filename_candidate, i);
+		}
+		u32string_free(&filename_candidate);
+		if (matches) {
 			u32string name = u32string_new();
 
-			if (u32string_size(string) > strlen(filename)) {
+			if (slash) {
 				if (strcmp(dirname, "/") != 0) {
 					u32string_appendu8(&name, dirname);
 				}
@@ -143,7 +185,12 @@ static void get_file_candidates
 
 			u32string_appendu8(&name, entry->d_name);
 
-			if (entry->d_type == DT_DIR) {
+			struct stat entry_stat;
+			int is_directory = entry->d_type == DT_DIR ||
+				(entry->d_type == DT_UNKNOWN &&
+				 fstatat(dirfd(dir), entry->d_name, &entry_stat, 0) == 0 &&
+				 S_ISDIR(entry_stat.st_mode));
+			if (is_directory) {
 				u32string_push(&name, U'/');
 			}
 
@@ -255,20 +302,7 @@ static WindowResult on_select_autocomp_prompt(void* userdata) {
 
 	Editor* editor = userdata;
 	Vector* candidates = &editor->window.content;
-	u32string* buf = &editor->status_bar.buf;
-	size_t size = u32string_size(buf);
-
-	size_t x = editor->status_bar.cursor.pos.x;
-
-	if (x == size) {
-		x--;
-	}
-
-	// necessarily in a valid position, otherwise
-	// this function would not have been called
-	while (x > 0 && is_utf_word_char(u32string_char(buf, x - 1))) {
-		x--;
-	}
+	size_t x = editor->autocomp_prompt_prefix_start;
 
 	const u32string* selected = vector_get_const(
 		candidates,
@@ -278,9 +312,7 @@ static WindowResult on_select_autocomp_prompt(void* userdata) {
 	size_t prefix_size = editor->status_bar.cursor.pos.x - x;
 	size_t suffix_size = u32string_size(selected) - prefix_size;
 
-	AutoCompType type = (size == prefix_size)
-		? AUTOCOMP_CMD
-		: AUTOCOMP_FILE;
+	AutoCompType type = editor->autocomp_prompt_type;
 
 	autocomp_prompt(
 		editor,
@@ -328,6 +360,7 @@ int editor_autocomp_prompt(Editor* editor) {
 
 	const uint32_t* prefix = u32string_into_ptr_const(buf) + x;
 	size_t prefix_size = editor->status_bar.cursor.pos.x - x;
+	editor->autocomp_prompt_prefix_start = x;
 
 	int search_cmd = (size == prefix_size);
 
@@ -350,6 +383,7 @@ int editor_autocomp_prompt(Editor* editor) {
 
 		candidates = get_autocomp_candidates(type, &u32prefix);
 	}
+	editor->autocomp_prompt_type = type;
 
 	u32string_free(&u32prefix);
 
@@ -432,8 +466,17 @@ static int word_cmp(const void* a, const void* b) {
 	if (score_a == score_b) {
 		size_t a_size = u32string_size(&wa->string);
 		size_t b_size = u32string_size(&wb->string);
-
-		return (a_size > b_size) ? -1 : 1;
+		if (a_size != b_size) {
+			return (a_size > b_size) ? -1 : 1;
+		}
+		for (size_t i = 0; i < a_size; i++) {
+			uint32_t a_char = u32string_char(&wa->string, i);
+			uint32_t b_char = u32string_char(&wb->string, i);
+			if (a_char != b_char) {
+				return (a_char < b_char) ? -1 : 1;
+			}
+		}
+		return 0;
 	}
 
 	else {
@@ -634,10 +677,6 @@ static HashTable find_prefixed_words
 		size_t pos = 0;
 
 		while ((index = u32string_find(text, pos, size, &pattern)) >= 0) {
-			if (words.size == MATCHES_CAPACITY) {
-				break;
-			}
-
 			// found: treant
 			//           x
 			size_t x = index + prefix_size;
@@ -895,6 +934,9 @@ int editor_autocomp_word(Editor* editor) {
 	// -p--
 	const uint32_t* prefix = u32string_into_ptr_const(text) + word_start;
 	size_t prefix_size = word_end - word_start;
+	if (prefix_size == 0) {
+		return -1;
+	}
 
 	Vector candidates = get_ordened_words(
 		editor,

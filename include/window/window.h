@@ -40,6 +40,7 @@ typedef struct {
 
 struct Window {
 	Position pos;
+	WindowPosType pos_type;
 
 	float sw; float sh; // relative values
 

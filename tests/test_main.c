@@ -19,5 +19,32 @@ int main(void) {
 	
 	fprintf(stdout, "PASS file I/O and Result contract\n");
 
+	if (test_editor_types() != 0) {
+		return 1;
+	}
+	fprintf(stdout, "PASS editor data structures and Unicode cursor\n");
+
+	if (test_editor_core() != 0) {
+		return 1;
+	}
+	fprintf(stdout, "PASS editor history, scrolling, and window rendering\n");
+
+	if (test_lexers() != 0) {
+		return 1;
+	}
+	fprintf(stdout, "PASS all lexer plugin contracts\n");
+
+	if (test_terminal_parser() != 0) return 1;
+	fprintf(stdout, "PASS terminal key, UTF-8, modifier, and mouse parsing\n");
+
+	if (test_editor_misc() != 0) return 1;
+	fprintf(stdout, "PASS prompt, config, clipboard, and stack behavior\n");
+
+	if (test_autocomplete() != 0) return 1;
+	fprintf(stdout, "PASS command, path, and word autocomplete\n");
+
+	if (test_editor_interaction() != 0) return 1;
+	fprintf(stdout, "PASS keyboard editing, undo/redo, and mouse selection\n");
+
 	return 0;
 }

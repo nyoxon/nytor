@@ -1,77 +1,55 @@
+This File should contain the changes made in the editor during the period between the release of the most recent version and a potential future version.
+
+### version: 1.3.1
+
+
+
 ### DATE: dd/mm/yy
 
-### version: 1.3.0
+## 17/11/26
 
+### BUGFIX: autocomplete
+- Prompt suggestions now retain their completion type and prefix position,
+  so selecting a command or path uses the correct insertion behavior.
+- File and command prefix matching now compares Unicode code points, and
+  directory detection falls back to `fstatat` when `dirent.d_type` is unknown.
+- Word suggestions use a valid, deterministic sort order and search beyond
+  the previous 128-candidate limit.
+- Pressing Tab at the start of a word no longer opens suggestions for an
+  empty prefix.
+- File paths entered in the prompt now expand `~` and `~/path` to `$HOME`;
+  path autocomplete uses the expanded directory while retaining the typed path.
 
+### BUGFIX: window rendering
+- Window dimensions and positions now reserve space for all four borders,
+  preventing the frame from being drawn outside the terminal.
+- Small terminals and empty window contents no longer cause invalid scroll
+  arithmetic, cursor access, or non-terminating navigation loops.
+- Wide characters are clipped at the window edges, and control characters
+  are rendered as spaces to avoid sending them directly to the terminal.
+- Resizing repositions centered windows and updates their scroll and cursor;
+  the visible window cursor now controls terminal cursor visibility.
 
-## 25/10/26
+### BUGFIX: Bash, C, and Make lexers
+- Token emission now respects the fixed token-buffer capacity, including inside
+  strings and escape sequences; Bash also handles a final `$` in a string safely.
+- Bash recognizes comments after shell control operators.
+- C preprocessor highlighting now follows backslash-continued directives, and
+  hexadecimal floating-point constants are tokenized as numbers.
+- Make recipes, continued lines, and `define` bodies are no longer mistaken
+  for targets; escaped `#` characters remain literal and continued comments
+  stay comments.
 
-### BUGFIX: 
-some insertion operations were still possible on
-readonly files, which would cause the program to crash
-(don't ask me how). In particular:
-
-- add an open delimiter for a language
-- autocomplete
-
-the editor would crash with a floating-point exception;
-by debuggin with GDB, i discovered that this was occuring
-in `stack_at`, more specifcally, within the module operation
-contained inside that function. This makes sense, since
-in readonly mdoe the undo/redo stacks should be empty,
-and therefore the statement corresponding to the
-module operation would attempt to use 0 as the right-most
-operand (which is not mathematically defined).
-
-## 26/10/26
-
-### CHANGE: 
-while using the editor in a VT on FreeBSD, i noticed
-that the program would flicker when i scrolled rapidly.
-I discovered that this was happening because of calling
-`clean_terminal` and keeping the terminal's cursor
-visible during the render.
-To keep things more efficent, i had to perform the same
-operation that would have occured if `has_background`
-were present: drawing to the end of the line and down
-to the last line. For this reason, the background_fills_all
-setting has been removed.
-Therefore, the rendering is more efficient, though
-not highly efficient, because it was decided from
-the very start of the project (for weird reason) to
-use system calls (such as `write`) directly; this
-has become a burden to carry in the editor's current state,
-since the buffering used by stdio
-functions has proven useful.
-
-### CHANGE: 
-motivated by the previous change, there now exists
-`prompt_deactivate` that clears the prompt's memory,
-sets active = 0 and is responsible for clearing
-the visual representation of the prompt from the screen
-
-### BUGFIX: 
-when changing the theme while the program was
-running, some colors ended up looking bizarre.
-This happened because the editor didn't clear the colors
-present in the configuration before loading the new theme,
-which led it to used the old colors.
-
-### CHANGE/BUGFIX: 
-the editor didn't synchronize the `normal`
-colors between the UI and themes, which led to some
-inconsistencies when switching themes. For this reason,
-the `normal` settings has been removed from themes and
-is now strictly synchronized with the UI's `normal`.
-
-### WARNING:
-regarding the previous changes, i haven't performed a
-deeper analysis, so there might be hiddern bugs or new
-ones introduced as a result of modifying these specific areas
-
-
-## 27/10/26
-
-### CHANGE:
-the `is_word_char` function in assembly lexer now
-only considers letters, numbers, and underscores
+### TESTS: editor coverage
+- Added unit coverage for vectors, hash tables, Unicode strings and cursor
+  coordinates, selections, history inversion, editor scrolling, and window
+  sizing, resizing, cursor movement, and empty or tiny layouts.
+- Added lexer contract checks for every lexer plugin, including token bounds
+  and highlight values.
+- Extended the pseudo-terminal editor flow to exercise undo/redo, save and
+  editable/read-only `open` and `openr` commands.
+- Added checks for prompt editing, config parsing and keybind validation,
+  command errors, clipboard and stack behavior, terminal key and mouse parsing,
+  autocomplete sorting and home-directory paths, plus window clipping and
+  cursor visibility. Keyboard edits, undo/redo, mouse placement and selection,
+  and the main editor's rendered text are covered as well.

@@ -72,7 +72,26 @@ static WindowResult on_select_change_theme(void* userdata) {
 }
 
 
+static int directory_entry_cmp(const void* a, const void* b) {
+	const u32string* left = a;
+	const u32string* right = b;
+	size_t left_size = u32string_size(left);
+	size_t right_size = u32string_size(right);
+	size_t common_size = left_size < right_size ? left_size : right_size;
+
+	for (size_t i = 0; i < common_size; i++) {
+		uint32_t left_char = u32string_char(left, i);
+		uint32_t right_char = u32string_char(right, i);
+		if (left_char != right_char) {
+			return (left_char > right_char) - (left_char < right_char);
+		}
+	}
+
+	return (left_size > right_size) - (left_size < right_size);
+}
+
 static void get_dir_content(DIR* dir, Vector* content) {
+	size_t first_entry = content->size;
 	struct dirent* entry;
 
 	while ((entry = readdir(dir)) != NULL) {
@@ -89,6 +108,16 @@ static void get_dir_content(DIR* dir, Vector* content) {
 		}
 
 		vector_push(content, &name);
+	}
+
+	size_t entry_count = content->size - first_entry;
+	if (entry_count > 1) {
+		qsort(
+			(u32string*) content->data + first_entry,
+			entry_count,
+			content->elem_size,
+			directory_entry_cmp
+		);
 	}
 }
 
@@ -1919,6 +1948,30 @@ static int words_to_u8string
 	}
 }
 
+static int words_to_path(
+	Editor* editor,
+	char** words,
+	size_t count,
+	char** path
+)
+{
+	if (words_to_u8string(editor, words, count, path) < 0) {
+		return -1;
+	}
+
+	char* expanded = expand_home_path(*path);
+	if (!expanded) {
+		free(*path);
+		*path = NULL;
+		prompt_init(&editor->status_bar, strerror(errno), PT_INFO);
+		return -1;
+	}
+
+	free(*path);
+	*path = expanded;
+	return 0;
+}
+
 
 // SHELL helper
 static void run_extern_command
@@ -1987,6 +2040,7 @@ int editor_handle_cmd
 )
 {
 	char* cmd = u32string_into_u8(u32_cmd);
+	char* expanded_saveas = NULL;
 
 	char* words[MAX_WORDS_LENGTH];
 	size_t n = 0;
@@ -2068,7 +2122,12 @@ int editor_handle_cmd
 
 		// > saveas atumalaka.laka
 		else {
-			const char* new_name = words[1];
+			expanded_saveas = expand_home_path(words[1]);
+			if (!expanded_saveas) {
+				prompt_init(&editor->status_bar, strerror(errno), PT_INFO);
+				goto cleanup;
+			}
+			const char* new_name = expanded_saveas;
 
 			ssize_t index = editor_has_file(editor, new_name);
 
@@ -2378,7 +2437,7 @@ int editor_handle_cmd
 		}
 
 		char* path;
-		int ret = words_to_u8string(
+		int ret = words_to_path(
 			editor,
 			words + 1,
 			n - 1,
@@ -2440,7 +2499,7 @@ int editor_handle_cmd
 		}
 
 		char* path;
-		int ret = words_to_u8string(
+		int ret = words_to_path(
 			editor,
 			words + 1,
 			n - 1,
@@ -2480,7 +2539,7 @@ int editor_handle_cmd
 		}
 
 		char* path;
-		int ret = words_to_u8string(
+		int ret = words_to_path(
 			editor,
 			words + 1,
 			n - 1,
@@ -2591,7 +2650,7 @@ int editor_handle_cmd
 		}
 
 		char* path;
-		int ret = words_to_u8string(
+		int ret = words_to_path(
 			editor,
 			words + 1,
 			n - 1,
@@ -3922,6 +3981,7 @@ int editor_handle_cmd
 		PT_INFO);
 
 cleanup:
+	free(expanded_saveas);
 	free(cmd);
 	return 0;
 }

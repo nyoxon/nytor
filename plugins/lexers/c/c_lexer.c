@@ -881,6 +881,23 @@ static void consume_number
 			pos++;
 		}
 
+		if (pos < len && line[pos] == U'.') {
+			pos++;
+			while (pos < len && isxdigit((unsigned char) line[pos])) {
+				pos++;
+			}
+		}
+
+		if (pos < len && (line[pos] == U'p' || line[pos] == U'P')) {
+			pos++;
+			if (pos < len && (line[pos] == U'+' || line[pos] == U'-')) {
+				pos++;
+			}
+			while (pos < len && isdigit((unsigned char) line[pos])) {
+				pos++;
+			}
+		}
+
 		goto suffix;
 	}
 
@@ -1398,6 +1415,19 @@ struct c_lexer {
 	enum c_lexer_state state;
 };
 
+static void emit_token(
+	struct token* tokens,
+	size_t max_tokens,
+	size_t* ntokens,
+	enum highlight highlight,
+	size_t begin,
+	size_t end
+) {
+	if (*ntokens < max_tokens) {
+		tokens[(*ntokens)++] = (struct token) { highlight, begin, end };
+	}
+}
+
 static void handle_multiline_lexer_state
 (
 	struct c_lexer* lexer,
@@ -1406,6 +1436,7 @@ static void handle_multiline_lexer_state
 	size_t* i,
 	struct token* tokens,	
 	size_t* ntokens,
+	size_t max_tokens,
 	enum highlight hl,
 	enum lex_state* state_out
 )
@@ -1429,18 +1460,10 @@ static void handle_multiline_lexer_state
 
 			if (n != 0) {
 				if (begin != *i) {
-					tokens[(*ntokens)++] = (struct token) {
-						hl,
-						begin,
-						*i
-					};
+					emit_token(tokens, max_tokens, ntokens, hl, begin, *i);
 				}
 
-				tokens[(*ntokens)++] = (struct token) {
-					HL_NUMBER,
-					*i,
-					*i + n
-				};
+				emit_token(tokens, max_tokens, ntokens, HL_NUMBER, *i, *i + n);
 
 				*i += n;
 				begin = *i;
@@ -1462,19 +1485,11 @@ static void handle_multiline_lexer_state
 	}
 
 	if (begin != *i) {
-		tokens[(*ntokens)++] = (struct token) {
-			hl,
-			begin,
-			*i
-		};				
+		emit_token(tokens, max_tokens, ntokens, hl, begin, *i);
 	}
 
 	if (*i < len && line[*i] == c) {
-		tokens[(*ntokens)++] = (struct token) {
-			HL_PUNCTUATION,
-			*i,
-			*i + 1
-		};
+		emit_token(tokens, max_tokens, ntokens, HL_PUNCTUATION, *i, *i + 1);
 
 		(*i)++;		
 	}
@@ -1503,6 +1518,17 @@ static size_t c_tokenize_line
 	size_t i = 0;
 
 	if (len == 0) {
+		if (state_out) *state_out = state_in;
+		return ntokens;
+	}
+
+	if (c->state == C_LEX_PREPROCESSOR || state_in == LEX_STATE_OTHER) {
+		emit_token(tokens, max_tokens, &ntokens, HL_PREPROCESSOR, 0, len);
+		int continues = line[len - 1] == U'\\';
+		c->state = continues ? C_LEX_PREPROCESSOR : C_LEX_NORMAL;
+		if (state_out) {
+			*state_out = continues ? LEX_STATE_OTHER : LEX_STATE_NORMAL;
+		}
 		return ntokens;
 	}
 
@@ -1576,6 +1602,7 @@ static size_t c_tokenize_line
 				&i,
 				tokens,
 				&ntokens,
+				max_tokens,
 				HL_STRING,
 				state_out
 			);
@@ -1599,6 +1626,7 @@ static size_t c_tokenize_line
 				&i,
 				tokens,
 				&ntokens,
+				max_tokens,
 				HL_CHAR,
 				state_out
 			);
@@ -1755,6 +1783,7 @@ static size_t c_tokenize_line
 				&i,
 				tokens,
 				&ntokens,
+				max_tokens,
 				HL_STRING,
 				state_out
 			);
@@ -1782,6 +1811,7 @@ static size_t c_tokenize_line
 				&i,
 				tokens,
 				&ntokens,
+				max_tokens,
 				HL_CHAR,
 				state_out
 			);
@@ -1944,7 +1974,15 @@ static size_t c_tokenize_line
 	}
 
 	if (c->state == C_LEX_PREPROCESSOR) {
-		c->state = C_LEX_NORMAL;
+		int continues = line[len - 1] == U'\\';
+		if (continues) {
+			if (state_out) *state_out = LEX_STATE_OTHER;
+		}
+		else {
+			c->state = C_LEX_NORMAL;
+			if (state_out) *state_out = LEX_STATE_NORMAL;
+		}
+		state_has_changed = 1;
 	}
 
 	if (!state_has_changed && state_out) {

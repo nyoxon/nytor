@@ -49,6 +49,7 @@ int strjoin
 );
 
 int isdir(const char* path);
+char* expand_home_path(const char* path);
 
 double timespec_ms
 (

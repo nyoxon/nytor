@@ -274,7 +274,38 @@ static size_t make_escape_length(const uint32_t* s, size_t len) {
 
 struct make_lexer {
 	struct lexer base;
+	int comment_continuation;
+	int in_define;
 };
+
+static void emit_token(
+	struct token* tokens,
+	size_t max_tokens,
+	size_t* ntokens,
+	enum highlight highlight,
+	size_t begin,
+	size_t end
+) {
+	if (*ntokens < max_tokens) {
+		tokens[(*ntokens)++] = (struct token) { highlight, begin, end };
+	}
+}
+
+static int make_comment_is_escaped(const uint32_t* line, size_t pos) {
+	size_t backslashes = 0;
+	while (pos > backslashes && line[pos - backslashes - 1] == U'\\') {
+		backslashes++;
+	}
+	return (backslashes % 2) != 0;
+}
+
+static int make_line_continues(const uint32_t* line, size_t len) {
+	size_t backslashes = 0;
+	while (len > backslashes && line[len - backslashes - 1] == U'\\') {
+		backslashes++;
+	}
+	return (backslashes % 2) != 0;
+}
 
 
 static size_t make_tokenize_line
@@ -288,13 +319,44 @@ static size_t make_tokenize_line
 	enum lex_state* state_out
 )
 {
-	(void) lexer;
-	(void) state_in;
-
+	struct make_lexer* make = (struct make_lexer*) lexer;
 	size_t ntokens = 0;
 	size_t i = 0;
 
-	int first_token = 1;
+	int is_recipe = len > 0 && line[0] == U'\t';
+	int first_token = !is_recipe && state_in != LEX_STATE_OTHER;
+	int continues_comment = state_in == LEX_STATE_OTHER &&
+		make->comment_continuation;
+
+	if (continues_comment && len > 0) {
+		emit_token(tokens, max_tokens, &ntokens, HL_COMMENT, 0, len);
+		make->comment_continuation = make_line_continues(line, len);
+		if (state_out) {
+			*state_out = make->comment_continuation
+				? LEX_STATE_OTHER : LEX_STATE_NORMAL;
+		}
+		return ntokens;
+	}
+
+	if (make->in_define && len > 0) {
+		size_t first = 0;
+		while (first < len && u32_isspace(line[first])) first++;
+		if (cmp_utf8_to_ascii(line, len, first, "endef") &&
+			(first + 5 == len || u32_isspace(line[first + 5]) ||
+			 line[first + 5] == U'#'))
+		{
+			emit_token(tokens, max_tokens, &ntokens,
+				HL_KEYWORD, first, first + 5);
+			make->in_define = 0;
+		}
+		else {
+			emit_token(tokens, max_tokens, &ntokens, HL_NORMAL, 0, len);
+		}
+		if (state_out) {
+			*state_out = make->in_define ? LEX_STATE_OTHER : LEX_STATE_NORMAL;
+		}
+		return ntokens;
+	}
 
 	while (i < len && ntokens < max_tokens) {
 		while (i < len && u32_isspace(line[i])) {
@@ -306,15 +368,15 @@ static size_t make_tokenize_line
 		}
 
 		//   comment //
-		if (line[i] == U'#')
+		if (line[i] == U'#' && !make_comment_is_escaped(line, i))
 		{
-			tokens[ntokens++] = (struct token) {
-				HL_COMMENT,
-				i,
-				len
-			};
-
-			break;
+			emit_token(tokens, max_tokens, &ntokens, HL_COMMENT, i, len);
+			make->comment_continuation = make_line_continues(line, len);
+			if (state_out) {
+				*state_out = (make->comment_continuation || make->in_define)
+					? LEX_STATE_OTHER : LEX_STATE_NORMAL;
+			}
+			return ntokens;
 		}
 
 		// string
@@ -339,18 +401,12 @@ static size_t make_tokenize_line
 					// closes the prev string
 					if (n != 0) {
 						if (begin != i) {
-							tokens[ntokens++] = (struct token) {
-								HL_STRING,
-								begin,
-								i
-							};
+							emit_token(tokens, max_tokens, &ntokens,
+								HL_STRING, begin, i);
 						}
 
-						tokens[ntokens++] = (struct token) {
-							HL_NUMBER,
-							i,
-							i + n
-						};
+					emit_token(tokens, max_tokens, &ntokens,
+								HL_NUMBER, i, i + n);
 
 						i += n;
 						begin = i;
@@ -369,23 +425,17 @@ static size_t make_tokenize_line
 			}
 
 			if (begin != i) {
-				tokens[ntokens++] = (struct token) {
-					HL_STRING,
-					begin,
-					i
-				};				
+				emit_token(tokens, max_tokens, &ntokens, HL_STRING, begin, i);
 			}
 
 			if (i < len && line[i] == U'"') {
-				tokens[ntokens++] = (struct token) {
-					HL_PUNCTUATION,
-					i,
-					i + 1
-				};
+				emit_token(tokens, max_tokens, &ntokens,
+					HL_PUNCTUATION, i, i + 1);
 
 				i++;			
 			}
 
+			first_token = 0;
 			continue;
 		}
 
@@ -410,18 +460,12 @@ static size_t make_tokenize_line
 					// closes the prev char
 					if (n != 0) {
 						if (begin != i) {
-							tokens[ntokens++] = (struct token) {
-								HL_CHAR,
-								begin,
-								i
-							};
+							emit_token(tokens, max_tokens, &ntokens,
+								HL_CHAR, begin, i);
 						}
 
-						tokens[ntokens++] = (struct token) {
-							HL_NUMBER,
-							i,
-							i + n
-						};
+					emit_token(tokens, max_tokens, &ntokens,
+								HL_NUMBER, i, i + n);
 
 						i += n;
 						begin = i;
@@ -440,23 +484,17 @@ static size_t make_tokenize_line
 			}
 
 			if (begin != i) {
-				tokens[ntokens++] = (struct token) {
-					HL_CHAR,
-					begin,
-					i
-				};				
+				emit_token(tokens, max_tokens, &ntokens, HL_CHAR, begin, i);
 			}
 
 			if (i < len && line[i] == U'\'') {
-				tokens[ntokens++] = (struct token) {
-					HL_PUNCTUATION,
-					i,
-					i + 1
-				};
+				emit_token(tokens, max_tokens, &ntokens,
+					HL_PUNCTUATION, i, i + 1);
 
 				i++;			
 			}
 
+			first_token = 0;
 			continue;
 		}
 
@@ -472,6 +510,7 @@ static size_t make_tokenize_line
 				i
 			};
 
+			first_token = 0;
 			continue;
 		}
 
@@ -490,6 +529,11 @@ static size_t make_tokenize_line
 
 			if (is_keyword(line + begin, i - begin, &index)) {
 				hl = MAKE_KEYWORDS[index].hl;
+				if (first_token && !is_recipe &&
+					strcmp(MAKE_KEYWORDS[index].name, "define") == 0)
+				{
+					make->in_define = 1;
+				}
 			} 
 
 			else {
@@ -515,6 +559,7 @@ static size_t make_tokenize_line
 				i
 			};
 
+			first_token = 0;
 			continue;
 		}
 
@@ -529,6 +574,7 @@ static size_t make_tokenize_line
 			};
 
 			i += op_len;
+			first_token = 0;
 
 			continue;
 		}
@@ -543,6 +589,7 @@ static size_t make_tokenize_line
 			};
 
 			i++;
+			first_token = 0;
 
 			continue;
 		}
@@ -560,14 +607,20 @@ static size_t make_tokenize_line
 	}
 
 	if (state_out) {
-		*state_out = LEX_STATE_NORMAL;
+		*state_out = (make->in_define || make_line_continues(line, len))
+			? LEX_STATE_OTHER : LEX_STATE_NORMAL;
+	}
+	if (!make_line_continues(line, len)) {
+		make->comment_continuation = 0;
 	}
 
 	return ntokens;
 }
 
 static void make_reset(struct lexer* lexer) {
-	(void) lexer;
+	struct make_lexer* make = (struct make_lexer*) lexer;
+	make->comment_continuation = 0;
+	make->in_define = 0;
 }
 
 static void make_destroy(struct lexer* lexer) {

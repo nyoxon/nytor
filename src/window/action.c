@@ -5,40 +5,37 @@
 #include "window/render.h"
 
 void window_cursor_update(Window* w) {
+	if (w->content.size == 0) {
+		w->cursor.pos = POS_ZERO;
+		w->cursor.preferred_column = 0;
+		w->view = (View) {0};
+		return;
+	}
+
 	size_t text_rows = window_height(w);
-
-	while (w->cursor.pos.y >= text_rows + w->view.row_offset) {
-		w->view.row_offset += text_rows;
-	}
-
-	while (w->cursor.pos.y  < w->view.row_offset) {
-		if (w->view.row_offset >= text_rows) {
-			w->view.row_offset -= text_rows;
-		} 
-
-		else {
-			w->view.row_offset = 0;
-		}
-	}
-
 	size_t text_cols = window_width(w);
-
-	while (window_cursor_screen_x(w) >= 
-		text_cols + w->view.col_offset)
-	{
-		w->view.col_offset += text_cols -
-			WINDOW_HSO;
+	if (w->cursor.pos.y >= w->content.size) {
+		w->cursor.pos.y = w->content.size - 1;
+	}
+	const u32string* line = vector_get_const(&w->content, w->cursor.pos.y);
+	if (w->cursor.pos.x > u32string_size(line)) {
+		w->cursor.pos.x = u32string_size(line);
 	}
 
-	while (window_cursor_screen_x(w)  < w->view.col_offset) {
-		if (w->view.col_offset >= text_cols) {
-			w->view.col_offset -= text_cols
-				- WINDOW_HSO;
-		} 
+	if (text_rows == 0 || text_cols == 0) return;
+	if (w->cursor.pos.y < w->view.row_offset) {
+		w->view.row_offset = w->cursor.pos.y;
+	}
+	else if (w->cursor.pos.y - w->view.row_offset >= text_rows) {
+		w->view.row_offset = w->cursor.pos.y - text_rows + 1;
+	}
 
-		else {
-			w->view.col_offset = 0;
-		}
+	size_t cursor_x = window_cursor_screen_x(w);
+	if (cursor_x < w->view.col_offset) {
+		w->view.col_offset = cursor_x;
+	}
+	else if (cursor_x - w->view.col_offset >= text_cols) {
+		w->view.col_offset = cursor_x - text_cols + 1;
 	}
 
 	window_sync_cursor(w);
@@ -47,6 +44,7 @@ void window_cursor_update(Window* w) {
 void window_cursor_move(Window* w, Position pos)
 {
 	size_t lines = w->content.size;
+	if (lines == 0) return;
 
 	if (pos.y >= lines) {
 		return;
@@ -64,6 +62,7 @@ void window_cursor_move(Window* w, Position pos)
 }
 
 void window_move_cursor_right(Window* w) {
+	if (w->content.size == 0) return;
 	const u32string* line = vector_get_const(
 		&w->content,
 		w->cursor.pos.y
@@ -87,6 +86,7 @@ void window_move_cursor_left(Window* w) {
 }
 
 void window_move_cursor_up(Window* w) {
+	if (w->content.size == 0) return;
 	size_t y = (w->cursor.pos.y == 0)
 		? w->content.size - 1
 		: w->cursor.pos.y - 1;
@@ -106,6 +106,7 @@ void window_move_cursor_up(Window* w) {
 }
 
 void window_move_cursor_down(Window* w) {
+	if (w->content.size == 0) return;
 	size_t y = (w->cursor.pos.y == w->content.size - 1)
 		? 0
 		: w->cursor.pos.y + 1;
@@ -134,6 +135,7 @@ void window_move_cursor_start_line(Window* window) {
 }
 
 void window_move_cursor_end_line(Window* window) {
+	if (window->content.size == 0) return;
 	const u32string* text = vector_get_const(
 		&window->content,
 		window->cursor.pos.y
@@ -149,7 +151,8 @@ void window_move_cursor_end_line(Window* window) {
 
 
 void window_scroll_up(Window* w, int follow_scroll) {
-	if (w->view.row_offset == 0) {
+	size_t height = window_height(w);
+	if (w->content.size == 0 || height == 0 || w->view.row_offset == 0) {
 		return;
 	}
 
@@ -157,7 +160,7 @@ void window_scroll_up(Window* w, int follow_scroll) {
 
 	if (follow_scroll &&
 		w->cursor.pos.y > w->view.row_offset +
-		window_height(w) - 1) 
+		height - 1)
 	{
 		w->cursor.pos.y--;
 		w->cursor.pos.x = 0;
@@ -166,8 +169,8 @@ void window_scroll_up(Window* w, int follow_scroll) {
 
 void window_scroll_down(Window* w, int follow_scroll) {
 	size_t lines = w->content.size;
-
-	if (w->view.row_offset + window_height(w) >= lines) {
+	size_t height = window_height(w);
+	if (height == 0 || w->view.row_offset + height >= lines) {
 		return;
 	}
 
@@ -182,12 +185,14 @@ void window_scroll_down(Window* w, int follow_scroll) {
 }
 
 void window_scroll_right(Window* window, int follow_scroll) {
+	if (window->content.size == 0 || window_width(window) == 0) return;
 	const u32string* text = vector_get_const(
 		&window->content,
 		window->cursor.pos.y
 	);
 
-	if (window->view.col_offset == u32string_size(text)) {
+	if (window->view.col_offset >= file_to_screen_x(
+			text, u32string_size(text), window->tab_size)) {
 		return;
 	}
 

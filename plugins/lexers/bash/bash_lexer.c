@@ -656,6 +656,27 @@ struct bash_lexer {
 	enum bash_state state;
 };
 
+static void emit_token(
+	struct token* tokens,
+	size_t max_tokens,
+	size_t* ntokens,
+	enum highlight highlight,
+	size_t begin,
+	size_t end
+) {
+	if (*ntokens < max_tokens) {
+		tokens[(*ntokens)++] = (struct token) { highlight, begin, end };
+	}
+}
+
+static int bash_comment_starts(const uint32_t* line, size_t pos) {
+	if (pos == 0) return 1;
+	uint32_t previous = line[pos - 1];
+	return u32_isspace(previous) || previous == U';' || previous == U'&' ||
+		previous == U'|' || previous == U'(' || previous == U')' ||
+		previous == U'<' || previous == U'>';
+}
+
 static void handle_multiline_lexer_state
 (
 	struct bash_lexer* lexer,
@@ -664,6 +685,7 @@ static void handle_multiline_lexer_state
 	size_t* i,
 	struct token* tokens,	
 	size_t* ntokens,
+	size_t max_tokens,
 	enum highlight hl,
 	enum lex_state* state_out
 )
@@ -690,18 +712,10 @@ static void handle_multiline_lexer_state
 
 			if (n != 0) {
 				if (begin != *i) {
-					tokens[(*ntokens)++] = (struct token) {
-						hl,
-						begin,
-						*i
-					};
+					emit_token(tokens, max_tokens, ntokens, hl, begin, *i);
 				}
 
-				tokens[(*ntokens)++] = (struct token) {
-					HL_NUMBER,
-					*i,
-					*i + n
-				};
+				emit_token(tokens, max_tokens, ntokens, HL_NUMBER, *i, *i + n);
 
 				*i += n;
 				begin = *i;
@@ -714,21 +728,14 @@ static void handle_multiline_lexer_state
 
 		if (hl == HL_STRING && line[*i] == '$') {
 			if (begin != *i) {
-				tokens[(*ntokens)++] = (struct token) {
-					hl,
-					begin,
-					*i
-				};
+				emit_token(tokens, max_tokens, ntokens, hl, begin, *i);
 			}
 
-			tokens[(*ntokens)++] = (struct token) {
-				HL_PUNCTUATION,
-				*i,
-				*i + 1
-			};
+			emit_token(tokens, max_tokens, ntokens, HL_PUNCTUATION, *i, *i + 1);
 
 			(*i)++;
 			begin = *i;
+			if (*i >= len) break;
 
 			if (is_special_punctuation(line[*i])) {
 				(*i)++;
@@ -741,11 +748,7 @@ static void handle_multiline_lexer_state
 				}
 			}
 
-			tokens[(*ntokens)++] = (struct token) {
-				HL_CONSTANT,
-				begin,
-				*i
-			};
+			emit_token(tokens, max_tokens, ntokens, HL_CONSTANT, begin, *i);
 
 			begin = *i;
 			continue;
@@ -762,19 +765,11 @@ static void handle_multiline_lexer_state
 	}
 
 	if (begin != *i) {
-		tokens[(*ntokens)++] = (struct token) {
-			hl,
-			begin,
-			*i
-		};				
+		emit_token(tokens, max_tokens, ntokens, hl, begin, *i);
 	}
 
 	if (*i < len && line[*i] == c) {
-		tokens[(*ntokens)++] = (struct token) {
-			HL_PUNCTUATION,
-			*i,
-			*i + 1
-		};
+		emit_token(tokens, max_tokens, ntokens, HL_PUNCTUATION, *i, *i + 1);
 
 		(*i)++;		
 	}
@@ -819,6 +814,7 @@ static size_t bash_tokenize_line
 				&i,
 				tokens,
 				&ntokens,
+				max_tokens,
 				HL_STRING,
 				state_out
 			);
@@ -838,6 +834,7 @@ static size_t bash_tokenize_line
 				&i,
 				tokens,
 				&ntokens,
+				max_tokens,
 				HL_CHAR,
 				state_out
 			);
@@ -854,8 +851,7 @@ static size_t bash_tokenize_line
 		}
 
 		//   comment //
-		if (line[i] == U'#' &&
-			(i == 0 || (i > 0 && u32_isspace(line[i - 1]))))
+		if (line[i] == U'#' && bash_comment_starts(line, i))
 		{
 			tokens[ntokens++] = (struct token) {
 				HL_COMMENT,
@@ -887,6 +883,7 @@ static size_t bash_tokenize_line
 				&i,
 				tokens,
 				&ntokens,
+				max_tokens,
 				HL_STRING,
 				state_out
 			);
@@ -915,6 +912,7 @@ static size_t bash_tokenize_line
 				&i,
 				tokens,
 				&ntokens,
+				max_tokens,
 				HL_CHAR,
 				state_out
 			);
@@ -1077,11 +1075,7 @@ static size_t bash_tokenize_line
 					}
 				}
 
-				tokens[(ntokens)++] = (struct token) {
-					HL_CONSTANT,
-					begin,
-					i
-				};
+				emit_token(tokens, max_tokens, &ntokens, HL_CONSTANT, begin, i);
 
 				continue;
 			}
