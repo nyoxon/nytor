@@ -339,6 +339,8 @@ removal, inserting, and ...)
 
 ## Project status
 
+As time goes on, I find myself increasingly losing the desire to keep maintaining this program. At first, it was fun to implement features and fix bugs, but it’s become tedious. I think this is partly because my overall interest in programming (in C) has waned, but it’s also due to the project’s structure: it wasn’t very well thought out, so fixing one bug can introduce new, unpredictable ones, because the program’s architecture is just a piece of shit and the programming language being used doesn't help much either. Even so, I still think the program is a good text editor (for my taste).
+
 Given the program's simple nature and my goal of creating an editor that is basic yet good enough for my daily use, the `nyt` is technically completely finished, meaning no major changes or features are likely to be added. Future updates will consist mainly of bug fixes, improvements to existing plugins, the addition of new plugins, and possibly some internal optimizations (courageously handling UTF-8 or huge files, for example) that i plan to tackle... who knows when, just for fun (because i don't really think they are needed).
 
 ## Contributing
@@ -346,7 +348,7 @@ Given the program's simple nature and my goal of creating an editor that is basi
 Contributions, bug reports and suggestions are welcome.
 
 Before reporting a bug, check if it has already been discovered
-in [`CHANGELOD.md`](./CHANGELOG.md).
+in [`CHANGELOG.md`](./CHANGELOG.md).
 
 ## License
 

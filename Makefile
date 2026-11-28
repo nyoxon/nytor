@@ -12,7 +12,7 @@ CFLAGS += -DNYTOR_VERSION=\"$(VERSION)\" -std=c17
 
 
 # GDB nerds
-CFLAGS_DEBUG := -O0 -Wall -Wextra -Wpedantic -MMD -MP 
+CFLAGS_DEBUG := -O2 -Wall -Wextra -Wpedantic -MMD -MP 
 CFLAGS_DEBUG += -g3
 CFLAGS_DEBUG += -DNYTOR_VERSION=\"$(VERSION)\" -std=c17
 

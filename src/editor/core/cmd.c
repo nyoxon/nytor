@@ -360,16 +360,16 @@ static int find_action
 							size,
 							pattern)) >= 0)
 			{
-				char line[i];
-				sprintf(line, "%zu", (size_t) i + 1);
-
-				u32string match = u32string_from(line);
+				char number[3 * sizeof(size_t) + 1];
+				
+				snprintf(number, sizeof(number), "%zu", i + 1);
+				
+				u32string match = u32string_from(number);
 				u32string_push(&match, U':');
-
-				char pos_x[index];
-				sprintf(pos_x, "%zu", (size_t) index);
-
-				u32string u32pos = u32string_from(pos_x);
+				
+				snprintf(number, sizeof(number), "%zu", (size_t) index);
+				
+				u32string u32pos = u32string_from(number);
 
 				u32string_append_raw(
 					&match,

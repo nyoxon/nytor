@@ -53,3 +53,42 @@ This File should contain the changes made in the editor during the period betwee
   autocomplete sorting and home-directory paths, plus window clipping and
   cursor visibility. Keyboard edits, undo/redo, mouse placement and selection,
   and the main editor's rendered text are covered as well.
+
+
+28/11/26
+
+### BUGFIX/CHANGE: window rendering
+
+When moving the cursor while a window was being displayed,
+the window's content would sometimes flicker.
+I discovered that i can resolve this by preventing
+the rest of the screen from rendering while a window
+is active, however this has introduced a new issue regarding
+the rendering of the last visible line on the screen (the last line
+that doesn't have a number): if the prompt is not active,
+the prompt_draw functil will clear that line and is the only,
+along with render_utf which is the function that we would not
+call if a window is active, that actually renders that line.
+Therefore, it was necessary to create a new function,
+"render_last_empty_line" that be called before drawing
+the window. I am not yet aware of any other problems that this 
+change might have created.
+
+### BUGFIX: program crashing when calling `findall` with a pattern that hold only one match only when the program was compiled with optimization flags
+
+Yes, this problem is extremely specific, and I discovered
+it by chance.
+The problem occurred because the `findall` block contained two
+(yes, two) undefined behaviors, and we all know that compilers
+don't forgive undefined behaviors when using opt flags.
+
+
+### CHANGE: horizontal scroll with cursor_follow_scroll
+
+There has always been an issue with horizontal scrolling when
+cursor_follow_scroll = true: it wouldnt trigger when the
+cursor was positioned over a tab. i'd always ignored it out
+of sheers laziness but the day finally arrived to fix it.
+Fixing this issue reminded me why some earlier versions of the
+editor didnt have tabs: because working with tabs is horrible.
+Fixing this problem might have created even more problems that i'm not aware

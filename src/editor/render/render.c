@@ -144,6 +144,72 @@ static void write_hex_byte(uint8_t x) {
 	write(STDOUT_FILENO, out, 2);
 }
 
+
+// renders the last line in the terminal
+static void render_last_empty_line
+(
+	Editor* editor,
+	size_t screen_rows,
+	size_t screen_cols
+)
+{
+	size_t last_line = screen_rows;
+	
+	write_color(&editor->config.ui.normal);
+
+	size_t gutter = editor->tsize.cols - screen_cols;
+
+	size_t remaining = screen_cols;
+
+	remaining += gutter + 1;
+	gutter = 0;
+
+	char buf[remaining];
+	memset(buf, ' ', remaining);
+
+	move_terminal_cursor(gutter, last_line);
+
+	write(STDOUT_FILENO, buf, remaining);
+}
+
+
+// render the last lines in the terminal
+static void render_last_lines
+(
+	Editor* editor,
+	size_t screen_rows,
+	size_t screen_cols,
+	size_t last_line
+)
+{
+	size_t first_empty_row = 
+	(last_line > editor->view.row_offset)
+		? last_line - editor->view.row_offset
+		: last_line + 1;
+
+	if (first_empty_row <= screen_rows) {
+		write_color(&editor->config.ui.normal);
+
+		size_t gutter = editor->tsize.cols - screen_cols;
+
+		size_t remaining = screen_cols;
+		size_t remaining_lines = screen_rows - first_empty_row;
+
+		remaining += gutter + 1;
+		remaining_lines++;
+		gutter = 0;
+
+		char buf[remaining];
+		memset(buf, ' ', remaining);
+
+		for (size_t y = 0; y < remaining_lines; y++) {
+			move_terminal_cursor(gutter, first_empty_row + y);
+
+			write(STDOUT_FILENO, buf, remaining);
+		}
+	}	
+}
+
 static void render_utf
 (
 	Editor* editor,
@@ -382,33 +448,13 @@ static void render_utf
 		// codepoints = 0;
 		write(STDOUT_FILENO, "\n", 1);
 	}
-
-	size_t first_empty_row = 
-	(last_line > editor->view.row_offset)
-		? last_line - editor->view.row_offset
-		: last_line + 1;
-
-	if (first_empty_row <= screen_rows) {
-		write_color(&editor->config.ui.normal);
-
-		size_t gutter = editor->tsize.cols - screen_cols;
-
-		size_t remaining = screen_cols;
-		size_t remaining_lines = screen_rows - first_empty_row;
-
-		remaining += gutter + 1;
-		remaining_lines++;
-		gutter = 0;
-
-		char buf[remaining];
-		memset(buf, ' ', remaining);
-
-		for (size_t y = 0; y < remaining_lines; y++) {
-			move_terminal_cursor(gutter, first_empty_row + y);
-
-			write(STDOUT_FILENO, buf, remaining);
-		}
-	}
+	
+	render_last_lines(
+		editor,
+		screen_rows,
+		screen_cols,
+		last_line
+	);
 }
 
 void editor_move_screen_cursor(Editor* editor) {
@@ -426,6 +472,32 @@ void editor_move_screen_cursor(Editor* editor) {
 	screen_cursor = (Position) { x, y };
 
 	move_terminal_cursor(screen_cursor.x, screen_cursor.y);
+}
+
+static int cursor_is_visible(Editor* editor) {
+	const u32string* line = file_get_line_text(
+		&editor->actual_file->file,
+		editor->cursor.pos.y
+	);
+	
+	size_t x = file_to_screen_x(
+		line,
+		editor->cursor.pos.x,
+		editor->actual_file->file.tab_size
+	);
+
+	size_t gutter_width = (editor->config.line_numbers)
+		? get_gutter_width(file_num_lines(&editor->actual_file->file))
+		: 0;
+
+	size_t screen_rows = editor->tsize.rows;
+	size_t screen_cols = editor->tsize.cols - gutter_width;
+	
+	return (editor->cursor.pos.y >= editor->view.row_offset &&
+		editor->cursor.pos.y < screen_rows + 
+			editor->view.row_offset &&
+		x >= editor->view.col_offset &&
+		x < screen_cols + editor->view.col_offset);
 }
 
 void editor_render(Editor* editor) {
@@ -447,49 +519,52 @@ void editor_render(Editor* editor) {
 	size_t screen_cols = editor->tsize.cols - gutter_width;
 
 	// write(STDOUT_FILENO, "\x1b]122\x07", strlen("\x1b]122\x07"));
-
-	hide_cursor();
-	render_utf(editor, screen_rows, screen_cols);
-	reset_color();
-
-	if (editor->debug_mode) {
-		log_write(&editor->log, "editor_render: SUCCESS");
+	
+	if (!editor->has_window) {
+		hide_cursor();
+		render_utf(editor, screen_rows, screen_cols);
+		reset_color();		
+	}
+	
+	else {
+		if (!editor->status_bar.active) {
+			// necessary, because if the prompt
+			// is not active, the prompt draw
+			// will have cleared the last line,
+			// and only render_utf would
+			// render it again
+			render_last_empty_line(
+				editor,
+				screen_rows,
+				screen_cols
+			);
+		}
+		
+		window_draw(
+			&editor->window, 
+			&editor->config.ui.window_color);
 	}
 
 	prompt_drawn(
 		&editor->status_bar, 
 		&editor->config.ui.status_bar,
 		&editor->tsize);
-
-	if (editor->has_window) {
-		window_draw(
-			&editor->window, 
-			&editor->config.ui.window_color);
-	}
-
-	else {
+	
+	if (!editor->has_window) {
 		if (!editor->status_bar.active ||
 			editor->status_bar.type != PT_INTERACTIVE) 
 		{
 			editor_move_screen_cursor(editor);
-		}
+		}			
 	}
 
-
-	if (editor->has_window) {
-		if (window_cursor_is_visible(&editor->window)) {
-			show_cursor();
-		}
-		else {
-			hide_cursor();
-		}
-	}
-	else if (editor->config.cursor_follow_scroll ||
-		(editor->cursor.pos.y >= editor->view.row_offset &&
-		editor->cursor.pos.y < screen_rows + editor->view.row_offset &&
-		editor->cursor.pos.x >= editor->view.col_offset &&
-		editor->cursor.pos.x < screen_cols + editor->view.col_offset))
+	if (editor->config.cursor_follow_scroll ||
+	    cursor_is_visible(editor))
 	{
 		show_cursor();
+	}
+
+	if (editor->debug_mode) {
+		log_write(&editor->log, "editor_render: SUCCESS");
 	}
 }

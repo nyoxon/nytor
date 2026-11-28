@@ -1784,7 +1784,40 @@ void editor_scroll_up(Editor* editor) {
 
 void editor_scroll_left(Editor* editor) {
 	if (editor->view.col_offset > 0) {
-		editor->view.col_offset--;
+		const u32string* line = file_get_line_text(
+			&editor->actual_file->file,
+			editor->cursor.pos.y
+		);
+
+		size_t file_x = screen_to_file_x(
+		    line,
+		    editor->view.col_offset - 1,
+		    editor->actual_file->file.tab_size
+		);
+		
+		if (file_x >= u32string_size(line)) {
+		    return;
+		}
+		
+		size_t x = file_to_screen_x(
+		    line,
+		    file_x,
+		    editor->actual_file->file.tab_size
+		);
+		
+		uint32_t c = u32string_char(line, file_x);
+		
+		size_t width = char_screen_width(
+			c, 
+			x, 
+		    editor->actual_file->file.tab_size
+		);
+		
+		size_t offset = (editor->view.col_offset >= width)
+			? width
+			: editor->view.col_offset;
+
+		editor->view.col_offset -= offset;
 
 		if (editor->config.cursor_follow_scroll) {
 			editor_clamp_cursor_to_view(editor);
@@ -1819,13 +1852,46 @@ void editor_scroll_down(Editor* editor) {
 }
 
 void editor_scroll_right(Editor* editor) {
-	if (editor->view.col_offset == file_size_line(
-		&editor->actual_file->file, editor->cursor.pos.y))
-	{
+	const u32string* line = file_get_line_text(
+		&editor->actual_file->file,
+		editor->cursor.pos.y
+	);
+	
+	size_t screen_size_line = file_to_screen_x(
+		line,
+		u32string_size(line),
+		editor->actual_file->file.tab_size
+	);
+	
+	if (editor->view.col_offset >= screen_size_line) {
 		return;
 	}
+	
+	size_t file_x = screen_to_file_x(
+		line,
+		editor->view.col_offset,
+		editor->actual_file->file.tab_size
+	);
 
-	editor->view.col_offset++;
+	if (file_x >= u32string_size(line)) {
+		return;
+	}
+	
+	uint32_t c = u32string_char(line, file_x);
+	
+	size_t x = file_to_screen_x(
+		line,
+		editor->view.col_offset,
+		editor->actual_file->file.tab_size
+	);
+	
+	size_t width = char_screen_width(
+		c,
+		x,
+		editor->actual_file->file.tab_size
+	);
+
+	editor->view.col_offset += width;
 
 	if (editor->config.cursor_follow_scroll) {
 		editor_clamp_cursor_to_view(editor);

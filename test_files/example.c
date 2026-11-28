@@ -9,6 +9,7 @@ asd->tudo;
 /*
 
 */
+				tomas							tomas 					
 asdasds
 int main(void) {
 	printf();
