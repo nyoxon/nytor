@@ -1,3 +1,13 @@
+/// @file editor.c
+/// @brief @b Editor implementation
+///
+/// Implements the operations declared in editor.h.
+/// Linux and FreeBSD use different libraries for some
+/// of the same operations; the most notable aspect of
+/// the program is that Linux uses inotify for
+/// its file-watching mechanism, whereas BSD uses kqueue.
+
+
 #include <unistd.h>
 #include <stdio.h>
 #include <string.h>
@@ -24,15 +34,87 @@
 #include "terminal/parser.h"
 
 #ifndef __FreeBSD__
+/// @brief Size of the event buffer during editor_check_file_watch
 #define EVENT_BUF_LEN (1024 * sizeof(struct inotify_event) + 16)
 #endif
 
+
+
 void editor_prompt_init(Editor* editor);
+
+
+
+/// @brief Handle errors in the processing of the configuration file
+///
+/// The current behavior is to inform the user that something
+/// has failed, before initializing other components, and ask
+/// whether they wish to continue regardless.
+///
+/// A message will be displayed containing the error that
+/// the program encountered
+///
+/// Used inside @b editor_load_config
+///
+/// @param config Pointer to the @b config structure
+///
+/// @return Negative means that the program should abort
 static int handle_config_error(const struct config* config);
+
+
+
+/// @brief Check errors in the processing of the keybinds
+///
+/// Similar to @b handle_config_error, however, the
+/// program will abort automatically, without asking
+/// the user whether they wish to continue.
+///
+/// A message containing the problematic keybinds will be displayed
+/// potentially accompanied by another message explaining why
+/// these keybinds are problematic.
+///
+/// Actually, a bad keybind is either a keybind that uses
+/// the same keys as another keybind, or a keybind
+/// that contains a sequence of keys not supported by the
+/// editor.
+///
+/// Used inside @b editor_load_config
+///
+/// @param config Pointer to the @b config structure
+///
+/// @return Negative means that an error has occurred and
+/// that the program must abort
 static int check_keybinds(const struct config* config);
+
+
+
+/// @brief Obtain the configuration presented in the
+///    configuration file
+///
+/// Called inside @b editor_init
+///
+/// @param editor Pointer to the @b editor structure
+///
+/// @return Negative means that an error has occurred and
+/// that the program must abort
 static int editor_load_config(Editor* editor);
+
+
+
+/// @brief Destructor callback for the Editor::files vector
 static void vector_editor_file_destroy(void* ptr);
 
+
+
+/// @brief Check whether there are identical strings within @b filenames
+///
+/// Used during the processing of the @b filenames within
+/// @b editor_init
+///
+/// @param filenames Array of strings
+/// @param count Size of @b filenames
+/// @param filename String to verify
+///
+/// @return Whether @b filenames has a equal filename
 static int has_equal_filename
 (
 	char* filenames[],
@@ -40,6 +122,10 @@ static int has_equal_filename
 	const char* filename
 )
 {
+	if (!filename) {
+		return 0;
+	}
+	
 	for (size_t i = 0; i < count; i++) {
 		if (strcmp(filename, filenames[i]) == 0) {
 			return 1;
@@ -49,6 +135,80 @@ static int has_equal_filename
 	return 0;
 }
 
+
+
+/// @details
+///
+/// The structure, or order, of the initialization present in
+/// this function is:
+///
+/// - Handle init options
+/// - Open debug log file
+/// - Load config
+/// - Load language plugins
+/// - Open the file-watching fd
+/// - Create @b prototypes for every file specified by @filenames
+/// - Load the first file in the previous step
+/// - Create syntax
+/// - Other initilizations...
+///
+/// Some details about some steps:
+///
+/// @section initoptions Init options
+///
+/// During this step, the function checks the integrity
+/// of @b eoptions and creates local variables containing
+/// its content to facilitate the manipulation of these
+/// values within the function.
+///
+/// @section debug Debug and log file
+///
+/// The debug mode simply consists of maintaining a log file
+/// that contains certain messages deemed important
+/// for debugging purposes.
+/// If the program is running in debug mode, open the log
+/// file specified in @b editor.h and add its fd
+/// to the structure.
+/// If log initialization fails, the program aborts.
+///
+/// @section prototypes Create prototypes
+///
+/// @subsection what What is a prototype?
+
+/// The program uses something akin to lazy evaluation
+/// during the initialization of files passed via
+/// the command line.
+///
+/// A @b prototype @b EditorFile is a file which contains
+/// information used for its future initialization, but
+/// does not contain the actual file itself in memory.
+/// A @b loaded @b EditorFile is a file that the program
+/// actually loaded the file into memory.
+///
+/// It is responsibility of any function that interacts
+/// with @b EditorFile 's to handle prototypes correctly,
+/// provided that the function's purpose is to read
+/// or modify a value that would only exist if the
+/// file were actually loaded into memory.
+/// The program considers it a programming error to
+/// use a prototype when a @b loaded should have been
+/// used instead; the program's actual behavior is
+/// to abort immediately if this occurs.
+///
+/// @subsection inside Prototypes inside editor_init
+///
+/// @b editor_init creates a @b prototype for every single
+/// file specified in @b filenames and then loads
+/// the first file from the array, which will be considered
+/// the program's initial @b actual_file
+///
+/// @section other Other init...
+///
+/// Just set some default values for other members
+/// of the @b Editor struct.
+///
+/// @note Since this is the program's entry point
+/// any error within this function @b MUST be considered fatal
 int editor_init
 (
 	Editor* editor,
@@ -137,8 +297,9 @@ int editor_init
 
 	char config_path[PATH_MAX_LENGTH];
 
-	/// --- CREATE PROTOTYPES ---
+	// --- CREATE PROTOTYPES ---
 	if (!filenames && !eoptions->open_config) {
+		// start with a empty buffer
 		EditorFileOptions efoptions = {
 			.path = NULL,
 			.readonly = 0,
@@ -154,7 +315,10 @@ int editor_init
 
 	else {
 		if (eoptions->open_config) {
-			if (make_config_path(config_path, sizeof(config_path)) < 0) {
+			// the first loaded file will be the config
+			// file
+			if (make_config_path(config_path, sizeof(config_path)) < 0) 
+			{
 				vector_free(&editor->files);
 				destroy_lang_plugins(&editor->lang_plugins_data);
 
@@ -204,7 +368,7 @@ int editor_init
 	}
 
 
-	/// --- THE FIRST LOADED FILE ---
+	// --- THE FIRST LOADED FILE ---
 	editor->actual_file = vector_get(&editor->files, 0);
 
 	int ret = editor_file_open(
@@ -214,6 +378,10 @@ int editor_init
 	);
 
 	if (ret < 0) {
+		if (editor->log.fd > 0) {
+			close(editor->log.fd);
+		}
+
 		vector_free(&editor->files);
 		destroy_lang_plugins(&editor->lang_plugins_data);
 
@@ -248,6 +416,15 @@ int editor_init
 	return 0;
 }
 
+
+/// @brief Destroy a @b Editor
+///
+/// Cleans up all resources allocated during the
+///    editor's lifetime
+///
+/// @param editor Pointer to the @b editor structure
+///
+/// @note Must be called by the program's main flow
 void editor_free(Editor* editor) {
 	if (!editor) {
 		return ;
@@ -274,6 +451,10 @@ void editor_free(Editor* editor) {
 	destroy_lang_plugins(&editor->lang_plugins_data);
 }
 
+
+/// @details This function will be called before the terminal
+/// configuration in the main flow, so it's necessary
+/// to enable and subsequently disable raw mode
 static int handle_config_error(const struct config* config) {
 	clean_terminal();
 	fprintf(stderr, "failed to load theme: %s\n", config->theme_path);
@@ -362,6 +543,23 @@ static int check_keybinds(const struct config* config) {
 	return 0;
 }
 
+
+
+/// @brief Finds the @b EditorFile associated with a watchfd
+///
+/// It iterates through editor->files and finds the
+/// @b EditorFile associated with @b wd, returning
+/// a pointer to it
+///
+/// @param editor Pointer to the @b Editor structure
+/// @param wd Watch FD
+///
+/// @return A pointer to the corresponding @b EditorFile
+///    or @b NULL if none
+///
+/// @note Since prototypes do not have a watchfd,
+///    they are ignored during the search
+/// @note Untitled files are ignored during the search
 static EditorFile* find_file_by_watch
 (
 	Editor* editor,
@@ -389,6 +587,12 @@ static EditorFile* find_file_by_watch
 	return NULL;
 }
 
+
+
+
+/// @details Although Linux and FreeBSD use different
+/// file-watching mechanisms, in both cases, the
+/// detection of changes relies primarly on a loop
 void editor_check_file_watch(Editor* editor) {
 	if (editor->file_watch_fd < 0) {
 		if (editor->debug_mode) {
@@ -482,11 +686,16 @@ void editor_check_file_watch(Editor* editor) {
 #else
 	char buffer[EVENT_BUF_LEN];
 
-	ssize_t length = read(editor->file_watch_fd, buffer, EVENT_BUF_LEN);
+	ssize_t length = read(
+		editor->file_watch_fd, 
+		buffer, 
+		EVENT_BUF_LEN
+	);
 
 	if (length < 0) {
 		if (editor->debug_mode) {
-			log_write(&editor->log, "editor_check_file_watch: length < 0");
+			log_write(&editor->log, 
+			"editor_check_file_watch: length < 0");
 		}
 
 		return;
@@ -497,7 +706,8 @@ void editor_check_file_watch(Editor* editor) {
 	char filename[PATH_MAX_LENGTH];
 
 	while (ptr < buffer + length) {
-		struct inotify_event* event = (struct inotify_event*) ptr;
+		struct inotify_event* event = 
+			(struct inotify_event*) ptr;
 
 		if (event->mask & IN_IGNORED) {
 			if (editor->debug_mode) {
@@ -643,6 +853,7 @@ ssize_t editor_has_file(const Editor* editor, const char* path) {
 }
 
 
+
 static int editor_load_config(Editor* editor) {
 	struct config config;
 	config_default(&config);
@@ -672,7 +883,17 @@ static int editor_load_config(Editor* editor) {
 	return 0;
 }
 
+
+
+
+/// @details Responsible for setting tokenized = 1
+/// for the first time.
+///
+/// The function that actually create the syntax
+/// is @b file_create_tokens
 void editor_create_syntax(Editor* editor) {
+	assert(editor->actual_file->type != EDITOR_FILE_PROTOTYPE);
+
 	if (!editor->actual_file->lexer ||
 		editor->actual_file->tokenized)
 	{
@@ -690,7 +911,14 @@ void editor_create_syntax(Editor* editor) {
 	}
 }
 
+
+
+
+/// @details The functions that actually updates
+/// the syntax is @b file_recalculate_tokens
 void editor_update_syntax(Editor* editor) {
+	assert(editor->actual_file->type != EDITOR_FILE_PROTOTYPE);
+
 	if (!editor->actual_file->lexer ||
 		!editor->actual_file->tokenized)
 	{
@@ -699,7 +927,7 @@ void editor_update_syntax(Editor* editor) {
 
 	int has_dirty = editor->actual_file->file.has_dirty_line;
 
-	if (has_dirty) {
+	if (has_dirty && editor->debug_mode) {
 		log_write(&editor->log, "\neditor_update_syntax: STATES BEFORE:\n");
 
 		for (size_t i = 0;
@@ -724,7 +952,7 @@ void editor_update_syntax(Editor* editor) {
 		&start,
 		&end);
 
-	if (has_dirty) {
+	if (has_dirty && editor->debug_mode) {
 		log_write(&editor->log, "\neditor_update_syntax: STATES AFTER:\n");
 
 		for (size_t i = 0;
@@ -747,6 +975,8 @@ void editor_update_syntax(Editor* editor) {
 	}
 }
 
+
+
 size_t get_gutter_width(size_t line_count) {
 	int digits = 1;
 	size_t tmp = line_count;
@@ -758,6 +988,9 @@ size_t get_gutter_width(size_t line_count) {
 
 	return digits + 1;
 }
+
+
+
 
 ssize_t editor_has_equal_filename
 (
@@ -771,7 +1004,7 @@ ssize_t editor_has_equal_filename
 	}
 
 	for (size_t i = 0; i < editor->files.size; i++) {
-		if (i == index) {
+		if (i == index) { // ignored
 			continue;
 		}
 
@@ -805,6 +1038,9 @@ ssize_t editor_has_equal_filename
 
 	return -1;
 }
+
+
+
 
 void editor_prompt_init(Editor* editor) {
 	assert(editor->actual_file->type != EDITOR_FILE_PROTOTYPE);
@@ -840,7 +1076,11 @@ void editor_prompt_init(Editor* editor) {
 	}
 }
 
+
+
 size_t editor_cursor_screen_x(Editor* editor) {
+	assert(editor->actual_file->type != EDITOR_FILE_PROTOTYPE);
+	
 	const u32string* line = file_get_line_text(
 		&editor->actual_file->file,
 		editor->cursor.pos.y
@@ -853,7 +1093,12 @@ size_t editor_cursor_screen_x(Editor* editor) {
 	);
 }
 
+
+
+
 void editor_sync_cursor(Editor* editor) {
+	assert(editor->actual_file->type != EDITOR_FILE_PROTOTYPE);
+
 	const u32string* line = file_get_line_text(
 		&editor->actual_file->file,
 		editor->cursor.pos.y
@@ -872,6 +1117,8 @@ void editor_sync_cursor(Editor* editor) {
 }
 
 void editor_clamp_cursor_to_view(Editor* editor) {
+	assert(editor->actual_file->type != EDITOR_FILE_PROTOTYPE);
+
 	const u32string* line = file_get_line_text(
 		&editor->actual_file->file,
 		editor->cursor.pos.y
@@ -907,15 +1154,32 @@ void editor_clamp_cursor_to_view(Editor* editor) {
 	}
 }
 
-const struct language_plugin* editor_get_language(const Editor* editor) {
+
+
+const struct language_plugin* editor_get_language
+(
+	const Editor* editor
+) 
+{
+	assert(editor->actual_file->type != EDITOR_FILE_PROTOTYPE);
+
 	return editor->actual_file->language;
 }
 
+
+
+
 const struct lexer* editor_get_lexer(const Editor* editor) {
+	assert(editor->actual_file->type != EDITOR_FILE_PROTOTYPE);
+
 	return editor->actual_file->lexer;
 }
 
+
+
 const struct language_rules* editor_get_rules(const Editor* editor) {
+	assert(editor->actual_file->type != EDITOR_FILE_PROTOTYPE);
+
 	if (!editor->actual_file->language) {
 		return NULL;
 	}
@@ -923,7 +1187,12 @@ const struct language_rules* editor_get_rules(const Editor* editor) {
 	return editor->actual_file->language->rules;
 }
 
+
+
+
 IsWordChar editor_get_IsWordChar(const Editor* editor) {
+	assert(editor->actual_file->type != EDITOR_FILE_PROTOTYPE);
+
 	if (!editor_get_rules(editor)) {
 		return is_utf_word_char;
 	}
@@ -936,6 +1205,7 @@ IsWordChar editor_get_IsWordChar(const Editor* editor) {
 		return editor->actual_file->language->rules->is_word_char;
 	}
 }
+
 
 
 ssize_t editor_has_language(const Editor* editor, const char* name) {

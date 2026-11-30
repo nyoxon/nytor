@@ -10,7 +10,18 @@
 int lua_plugin_run(
 	Editor* editor, 
 	const char* path, 
+	int argc,
+	char** argv,
 	char* error, 
+	size_t error_size
+);
+
+int lua_plugin_run_string(
+	Editor* editor,
+	const char* source,
+	int argc,
+	char** argv,
+	char* error,
 	size_t error_size
 );
 

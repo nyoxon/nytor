@@ -204,9 +204,16 @@ check-version:
 freebsd-pkg: sync-version
 	sh scripts/package_freebsd.sh
 
+
+docs:
+	doxygen Doxyfile
+
+clean_docs:
+	rm -rf docs/
+
 -include $(DEPS)
 -include $(DEPS_DEBUG)
 -include $(DEPS_SANITIZE)
 
 .PHONY: all clean sync-version check-version freebsd-pkg test test-sanitize \
-	test-integration test-all
+	test-integration test-all docs clean_docs

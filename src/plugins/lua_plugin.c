@@ -57,6 +57,7 @@ typedef struct {
 	
 	// load a Lua file
 	int (*L_loadfilex)(lua_State*, const char*, const char*);
+	int (*L_loadstring)(lua_State*, const char*);
 	
 	
 	// call a function in a "safe" manner
@@ -90,6 +91,7 @@ typedef struct {
 	
 	// set a field of a table
 	void (*setfield)(lua_State*, int, const char*);
+	void (*rawseti)(lua_State*, int, long long);
 	
 	
 	// set something as global
@@ -415,11 +417,13 @@ static int lua_api_load(LuaApi* api) {
 	LOAD(L_openlibs, "luaL_openlibs");
 	LOAD(close, "lua_close");
 	LOAD(L_loadfilex, "luaL_loadfilex");
+	LOAD(L_loadstring, "luaL_loadstring");
 	LOAD(pcallk, "lua_pcallk");
 	LOAD(createtable, "lua_createtable");
 	LOAD(pushlightuserdata, "lua_pushlightuserdata");
 	LOAD(pushcclosure, "lua_pushcclosure");
 	LOAD(setfield, "lua_setfield");
+	LOAD(rawseti, "lua_rawseti");
 	LOAD(setglobal, "lua_setglobal");
 	LOAD(tointegerx, "lua_tointegerx");
 	LOAD(toboolean, "lua_toboolean");
@@ -2610,6 +2614,23 @@ static int api_set_line_dirty(lua_State* state) {
 	return 1;
 }
 
+// gutter_width(void) -> integer
+static int api_gutter_width(lua_State* state) {
+	LuaContext* ctx = context(state);
+	
+	Editor* editor = ctx->editor;
+
+	size_t gutter = (editor->config.line_numbers)
+		? get_gutter_width(file_num_lines(&editor->actual_file->file))
+		: 0;
+	
+	ctx->api->pushinteger(
+		state,
+		(long long) gutter
+	);
+
+	return 1;	
+}
 
 
 static int api_set_all_lines_dirty(lua_State* state) {
@@ -2673,10 +2694,13 @@ static void add_function
 
 
 // runs the script
-int lua_plugin_run
+static int lua_plugin_run_impl
 (
 	Editor* editor, 
 	const char* path, 
+	const char* source,
+	int argc,
+	char** argv,
 	char* error, 
 	size_t error_size
 ) 
@@ -2799,13 +2823,29 @@ int lua_plugin_run
 	add_function(&api, state, &ctx, "set_dirty", api_set_dirty);
 	add_function(&api, state, &ctx, "set_line_dirty", api_set_line_dirty);
 	add_function(&api, state, &ctx, "set_all_lines_dirty", api_set_all_lines_dirty);
+	add_function(&api, state, &ctx, "gutter_width", api_gutter_width);
 
 	api.setglobal(state, "nyt");
 
-	int ret = api.L_loadfilex(state, path, NULL);
+	api.createtable(state, argc, 0);
+	
+	for (int i = 0; i < argc; i++) {
+		api.pushstring(state, argv[i]);
+		api.rawseti(state, -2, i + 1);
+	}
+	
+	api.setglobal(state, "arg");
+
+	int ret = source
+		? api.L_loadstring(state, source)
+		: api.L_loadfilex(state, path, NULL);
 	
 	if (ret == 0) {
-		ret = api.pcallk(state, 0, 0, 0, 0, NULL);
+		for (int i = 0; i < argc; i++) {
+			api.pushstring(state, argv[i]);
+		}
+		
+		ret = api.pcallk(state, argc, 0, 0, 0, NULL);
 	}
 	
 	if (ret != 0) {
@@ -2827,4 +2867,46 @@ int lua_plugin_run
 	dlclose(api.library);
 	
 	return (ret == 0) ? 0 : -1;
+}
+
+int lua_plugin_run
+(
+	Editor* editor,
+	const char* path,
+	int argc,
+	char** argv,
+	char* error,
+	size_t error_size
+) 
+{
+	return lua_plugin_run_impl(
+		editor,
+		path,
+		NULL,
+		argc,
+		argv,
+		error,
+		error_size
+	);
+}
+
+int lua_plugin_run_string
+(
+	Editor* editor,
+	const char* source,
+	int argc,
+	char** argv,
+	char* error,
+	size_t error_size
+) 
+{
+	return lua_plugin_run_impl(
+		editor,
+		NULL,
+		source,
+		argc,
+		argv,
+		error,
+		error_size
+	);
 }

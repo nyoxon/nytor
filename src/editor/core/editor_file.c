@@ -265,6 +265,7 @@ static ssize_t check_has_reserved_filename
 	return -1;
 }
 
+
 void editor_file_set_lang_plugin
 (
 	EditorFile* ef,
@@ -624,7 +625,7 @@ int editor_file_sync
 		return EIE_FATAL_ERROR;
 	}
 
-	if (!ef->file.filename || ef->new_file) {
+	if (!ef->file.filename || ef->new_file || ef->internal) {
 		return EIE_NOT_AN_ERROR;
 	}
 
@@ -637,7 +638,6 @@ int editor_file_sync
 		return ret;
 	}
 
-	ef->new_file = 0;
 	ef->cursor = (Cursor) { POS_ZERO, 0 };
 
 	stack_clear(&ef->undo);
@@ -653,8 +653,6 @@ int editor_file_sync
 	ef->externally_moved_from = 0;
 	ef->externally_deleted = 0;
 	ef->externally_attrib_changed = 0;
-	
-	ef->internal = 0;
 
 	return EIE_OK;
 }

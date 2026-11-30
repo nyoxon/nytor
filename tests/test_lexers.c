@@ -62,6 +62,7 @@ int test_lexers(void) {
 	static const uint32_t gdscript[] = U"func ready():\n\tprint(\"hello\")";
 	static const uint32_t lua[] = U"local value = 'hello' -- comment";
 	static const uint32_t rust[] = U"fn main() { let value: i32 = 42; }";
+	static const uint32_t python[] = U"def greet(name: str = 'world'):\n    print(f\"hello {name}\") # comment";
 	CHECK(check_lexer("build/plugins/lexers/asm_x86/asm_x86_lexer.so",
 		asm_line, sizeof(asm_line) / sizeof(*asm_line) - 1) == 0);
 	CHECK(check_lexer("build/plugins/lexers/gdscript/gdscript_lexer.so",
@@ -70,5 +71,7 @@ int test_lexers(void) {
 		sizeof(lua) / sizeof(*lua) - 1) == 0);
 	CHECK(check_lexer("build/plugins/lexers/rust/rust_lexer.so", rust,
 		sizeof(rust) / sizeof(*rust) - 1) == 0);
+	CHECK(check_lexer("build/plugins/lexers/python/python_lexer.so", python,
+		sizeof(python) / sizeof(*python) - 1) == 0);
 	return 0;
 }

@@ -1741,7 +1741,7 @@ int file_unindent_a_line
 			u32string_into_ptr_const(line_text) + indent,
 			remaining_size * sizeof(*new_text));
 	}
-
+	
 	u32string_replace_text_raw(line_text, new_text, new_size);
 
 	file->dirty = 1;
@@ -1802,7 +1802,7 @@ int file_unindent_selection
 			? tab_size
 			: indent;
 	}
-
+	
 	for (size_t i = a.y; i < b.y + 1; i++) {
 		ret = file_unindent_a_line(
 			file,

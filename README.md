@@ -120,6 +120,18 @@ There are two ways to call a script:
 by its name in the same way that you would call a builtin
 editor command (autocomplete will even work for it)
 
+Both forms accept positional arguments. Use double quotes to pass
+an argument containing spaces; `\"` and `\\` are the supported
+escapes inside quoted arguments:
+
+```text
+lua ./script.lua hello "hello world"
+my-plugin hello "hello world"
+```
+
+The script receives the values as chunk arguments (`local first, second = ...`)
+and in the 1-based `arg` table (`arg[1]`, `arg[2]`, ...).
+
 Since this is an experimental feature, you don't even
 need to have the Lua interpreter installed on your system,
 as it's loaded dynamically into the editor process's memory.
@@ -179,6 +191,20 @@ The sanitizer build runs the same tests with AddressSanitizer and UBSan:
 make test-sanitize
 ```
 
+
+## Documentation
+
+Generate the documentation with:
+
+```
+make docs
+```
+
+Clean it using:
+
+```
+make clean_docs
+```
 
 ## Installation
 

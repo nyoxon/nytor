@@ -626,6 +626,38 @@ const cmd newas = {
 };
 
 
+// --- NEWI ---
+const cmd newi = {
+	.name = "newi",
+	.description = 
+		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨\n"
+		"Name: newi\n"
+		"------------------------------------------------------------------\n"
+		"Args (required):\n"
+		" -	filename\n"
+		"------------------------------------------------------------------\n"
+		"Action: tries to create a new internal and empty file with the \n"
+		"passed filename.\n"
+		"------------------------------------------------------------------\n"
+		"More:\n\n"
+		" ---- FILENAME FORMAT ---- \n\n"
+		"The filename name passed must contain the relative path, unless it is\n"
+		"in the current directory.\n\n"
+		"If there is a space character inside the filename, use quotation marks \n"
+		"\" \" to delimit the filename itself. If there isn't, the use of quotation\n"
+		"marks is optional. In order to pass a filename with spaces and that contains \n"
+		"a \", you must escape that \" using \\ .\n\n"
+		" ---- BEHAVIOR ----\n\n"
+		"(1) A internal file cannot be saved into the disk."
+		"(2) If a different file has the same name as the created file, you will receive\n"
+		"a warning.\n"
+		"------------------------------------------------------------------\n"
+		"Errors: it is an error to attempt to create a file with the \n"
+		"same name as a file that is already in the editor.\n"
+		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨",
+};
+
+
 // --- CLOSE ---
 const cmd close_cmd = { // man 2 close
 	.name = "close",
@@ -1538,6 +1570,7 @@ const cmd help = {
 		"-    next\n"
 		"-    prev\n"
 		"-    new\n"
+		"-    newi\n"
 		"-    newas\n"
 		"-    close\n"
 		"-    close!\n"
@@ -1573,6 +1606,7 @@ const cmd COMMANDS[] = {
 	save,
 	saveas,
 	new,
+	newi,
 	newas,
 	open_cmd,
 	openr,
@@ -1718,6 +1752,11 @@ static void handle_help(Editor* editor, char* words[], size_t n) {
 		else if (strcmp(words[1], new.name) == 0) {
 			cb.text = u32string_from(new.description);
 			sprintf(buf, "%s man", new.name);
+		}
+
+		else if (strcmp(words[1], newi.name) == 0) {
+			cb.text = u32string_from(newi.description);
+			sprintf(buf, "%s man", newi.name);
 		}
 
 		else if (strcmp(words[1], newas.name) == 0) {
@@ -2030,7 +2069,245 @@ static void run_extern_command
 }
 
 
-#define MAX_WORDS_LENGTH 4
+#define MAX_WORDS_LENGTH 256
+
+static size_t split_command_words
+(
+	char* command, 
+	char** words, 
+	size_t capacity
+) 
+{
+	size_t count = 0;
+	char* p = command;
+
+	while (*p && count < capacity) {
+		while (*p == ' ' || *p == '\t') {
+			p++;
+		}
+		
+		if (!*p) {
+			break;
+		}
+		
+		words[count++] = p;
+		int quoted = 0;
+		
+		while (*p) {
+			if (quoted && *p == '\\' && p[1]) {
+				p += 2;
+				continue;
+			}
+			
+			if (*p == '"') {
+				quoted = !quoted;
+			}
+			
+			else if (!quoted && (*p == ' ' || *p == '\t')) {
+				*p++ = '\0';
+				break;
+			}
+			
+			p++;
+		}
+	}
+	
+	return count;
+}
+
+static int lua_command_arguments
+(
+	char** words, 
+	size_t first, 
+	size_t count,
+	char*** out, 
+	int* argc
+) 
+{
+	*out = NULL;
+	*argc = 0;
+	
+	if (count <= first) {
+		return 0;
+	}
+	
+	char** args = calloc(count - first, sizeof(*args));
+	
+	if (!args) {
+		return -1;
+	}
+	
+	for (size_t i = first; i < count; i++) {
+		const char* word = words[i];
+		size_t length = strlen(word);
+		
+		if (word[0] == '"') {
+			char* closing = NULL;
+			
+			for (size_t j = 1; j < length; j++) {
+				if (word[j] == '\\' && j + 1 < length) { 
+					j++; 
+					continue; 
+				}
+				
+				if (word[j] == '"') { 
+					closing = (char*) word + j; 
+					break; 
+				}
+			}
+			
+			if (!closing || (size_t) (closing - word) != length - 1) {
+				goto fail;
+			}
+			
+			args[*argc] = malloc(length + 1);
+			
+			if (!args[*argc] || 
+			!parse_quoted(word, args[*argc], length + 1))
+			{
+				goto fail;
+			}
+		}
+		
+		else {
+			if (strchr(word, '"')) {
+				goto fail;
+			}
+			
+			args[*argc] = strdup(word);
+			
+			if (!args[*argc]) {
+				goto fail;
+			}
+		}
+		
+		(*argc)++;
+	}
+	
+	*out = args;
+	
+	return 0;
+fail:
+	for (int i = 0; i <= *argc && i < (int)(count - first); i++) {
+		free(args[i]);
+	}
+	
+	free(args);
+	*argc = -1;
+
+	return -1;
+}
+
+static void free_lua_command_arguments(char** args, int argc) {
+	for (int i = 0; i < argc; i++) free(args[i]);
+	free(args);
+}
+
+static EditorFile* find_editor_file_by_name
+(
+	Editor* editor, 
+	const char* name
+) 
+{
+	for (size_t i = 0; i < editor->files.size; i++) {
+		EditorFile* ef = vector_get(&editor->files, i);
+		
+		const char* filename = NULL;
+		
+		char basename[PATH_MAX_LENGTH];
+		
+		if (ef->type == EDITOR_FILE_PROTOTYPE) {
+			const char* path = ef->proto_data.options.path;
+			
+			if (!path) {
+				continue;
+			}
+			
+			get_filename_after_last_slash(basename, path);
+			
+			filename = basename;
+		} 
+		
+		else {
+			filename = ef->file.filename;
+		}
+		
+		if (filename && strcmp(filename, name) == 0) {
+			return ef;
+		}
+	}
+	
+	return NULL;
+}
+
+static char* editor_file_source(
+	Editor* editor, 
+	EditorFile* ef
+) 
+{
+	if (ef->type == EDITOR_FILE_PROTOTYPE) {
+		Result result;
+		result_init(&result);
+		
+		int ret = editor_file_open(
+			ef, 
+			&editor->lang_plugins_data, 
+			&result
+		);
+		
+		result_free(&result);
+		
+		if (ret < 0) {
+			return NULL;
+		}
+	}
+	
+	size_t cap = 128, len = 0;
+	char* source = malloc(cap);
+	
+	if (!source) {
+		return NULL;
+	}
+	
+	for (size_t y = 0; y < ef->file.lines.size; y++) {
+		const Line* line = vector_get_const(&ef->file.lines, y);
+		char* text = u32string_into_u8(&line->text);
+		
+		if (!text) { 
+			free(source); 
+			return NULL; 
+		}
+		
+		size_t n = strlen(text);
+		
+		if (len + n + 2 > cap) {
+			while (len + n + 2 > cap) {
+				cap *= 2;
+			}
+			
+			char* grown = realloc(source, cap);
+			
+			if (!grown) { 
+				free(text); 
+				free(source); 
+				return NULL; 
+			}
+			
+			source = grown;
+		}
+		
+		memcpy(source + len, text, n); len += n;
+		free(text);
+		
+		if (y + 1 < ef->file.lines.size) {
+			source[len++] = '\n';
+		}
+	}
+	
+	source[len] = '\0';
+	
+	return source;
+}
 
 // --- EDITOR_HANDLE_CMD --- aka THE MONSTER
 int editor_handle_cmd
@@ -2045,17 +2322,8 @@ int editor_handle_cmd
 	char* words[MAX_WORDS_LENGTH];
 	size_t n = 0;
 
-	// split
-	for (char* tok = strtok(cmd, " ");
-		 tok;
-		 tok = strtok(NULL, " "))
-	{
-		if (n > MAX_WORDS_LENGTH) {
-			break;
-		}
-
-		words[n++] = tok;
-	}
+	// split on whitespace while keeping quoted strings intact.
+	n = split_command_words(cmd, words, MAX_WORDS_LENGTH);
 
 	/// --- LUA ---
 	if (n > 0 && strcmp(words[0], "lua") == 0) {
@@ -2063,17 +2331,63 @@ int editor_handle_cmd
 			prompt_init(
 				&editor->status_bar,
 				PROMPT_INSUFFICIENT_ARGS,
-				PT_INFO);
+				PT_INFO
+			);
 		}
 
 		else {
 			char error[512];
-
-			if (lua_plugin_run(
-					editor,
-					words[1],
-					error,
-					sizeof(error)) < 0)
+			char** args = NULL;
+			int argc = 0;
+			
+			if (lua_command_arguments(
+					words, 
+					2, 
+					n, 
+					&args, 
+					&argc) < 0) 
+			{
+				prompt_init(
+					&editor->status_bar, 
+					PROMPT_INVALID_ARG, 
+					PT_INFO
+				);
+				
+				goto cleanup;
+			}
+			
+			EditorFile* open_file = find_editor_file_by_name(
+				editor, 
+				words[1]
+			);
+			
+			char* source = open_file ? editor_file_source(editor, open_file) : NULL;
+			
+			int run_result = open_file
+				? (source
+					? lua_plugin_run_string(
+						editor, 
+						source, 
+						argc, 
+						args, 
+						error, 
+						sizeof(error))
+					: (snprintf(
+						error, 
+						sizeof(error), 
+						"Could not read editor file"), 
+						-1))
+				: lua_plugin_run(
+					editor, 
+					words[1], 
+					argc, 
+					args, 
+					error, 
+					sizeof(error));
+			
+			free(source);
+			
+			if (run_result < 0)
 			{
 				prompt_init(
 					&editor->status_bar,
@@ -2081,6 +2395,8 @@ int editor_handle_cmd
 					PT_INFO
 				);
 			}
+			
+			free_lua_command_arguments(args, argc);
 		}
 
 		goto cleanup;
@@ -2487,6 +2803,53 @@ int editor_handle_cmd
 
 		free(path);
 
+		goto cleanup;
+	}
+	
+	
+	/// --- NEWI ---
+	if (strcmp(words[0], newi.name) == 0) {
+		if (n == 1) {
+			prompt_init(
+				&editor->status_bar,
+				PROMPT_NO_ARGS,
+				PT_INFO);
+
+			goto cleanup;
+		}
+		
+		char* path;
+		int ret = words_to_path(
+			editor,
+			words + 1,
+			n - 1,
+			&path
+		);
+
+		if (ret < 0) {
+			goto cleanup;
+		}		
+		
+		ret = editor_create_internal_file(
+			editor,
+			path,
+			NULL
+		);
+		
+		free(path);
+		
+		if (ret < 0) {
+			prompt_init(
+				&editor->status_bar,
+				PROMPT_FAILED,
+				PT_INFO
+			);
+			
+			goto cleanup;
+		}
+		
+		editor->actual_file->readonly = 0;
+		
 		goto cleanup;
 	}
 
@@ -3629,8 +3992,9 @@ int editor_handle_cmd
 		result_free(&result);
 
 		// editor_cursor_move(editor, POS_ZERO);
+		
+		editor->actual_file->file.dirty = 0;
 
-		editor->actual_file->file.dirty = 1;
 		// editor->actual_file->file.has_dirty_line = 0;
 		file_set_name(
 			&editor->actual_file->file,
@@ -3961,15 +4325,30 @@ int editor_handle_cmd
 
 	if (lua_plugin_find(words[0], plugin_path, sizeof(plugin_path))) {
 		char error[512];
+		char** args = NULL;
+		int argc = 0;
+		
+		if (lua_command_arguments(words, 1, n, &args, &argc) < 0) {
+			prompt_init(
+				&editor->status_bar, 
+				PROMPT_INVALID_ARG, PT_INFO
+			);
+			
+			goto cleanup;
+		}
 
 		if (lua_plugin_run(
 			editor,
 			plugin_path,
+				argc,
+				args,
 			error,
 			sizeof(error)) < 0)
 		{
 			prompt_init(&editor->status_bar, error, PT_INFO);
 		}
+		
+		free_lua_command_arguments(args, argc);
 
 		goto cleanup;
 	}

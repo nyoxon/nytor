@@ -92,3 +92,52 @@ of sheers laziness but the day finally arrived to fix it.
 Fixing this issue reminded me why some earlier versions of the
 editor didnt have tabs: because working with tabs is horrible.
 Fixing this problem might have created even more problems that i'm not aware
+
+### ADDED: python lexer
+
+### ADDED: args to lua scripts
+
+Lua scripts now can receive arguments
+
+
+
+## 29/11/26:
+
+### ADDED: doxygen
+
+Documentation with doxygen has started
+
+
+### CHANGED: internal files
+
+The conception of internal files inside the editor has
+changed. Now, an internal file is a virtual file that
+cannot be saved on disk.
+
+
+### ADDED: `newi`
+
+New command `newi` that creates an internal file
+
+
+### CHANGED: `lua` cmd
+
+Added the following features to `lua` cmd:
+
+- The program will give preference to files that are
+already open within the editor. If none are found,
+it will perform the standard search
+
+- Now it's possible to run a script of an opened file
+that does not exist on disk. That means that is
+possible to execute a script inside a internal file.
+Just provide the filename of the file.
+
+- The program will execute the first file it finds
+with specified name
+
+
+
+## 30/11
+
+### ADDED: finished documentation of editor.* and editor_file.h

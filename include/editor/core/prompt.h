@@ -45,6 +45,7 @@ extern const char PROMPT_UNSAVED_CHANGES[];
 extern const char PROMPT_SAVE_BEFORE_EXIT[];
 extern const char PROMPT_FILE_UNSAVED_CHANGES[];
 extern const char PROMPT_FAILED[];
+extern const char PROMPT_INTERNAL[];
 
 typedef enum {
 	PT_INTERACTIVE,

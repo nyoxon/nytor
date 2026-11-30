@@ -514,35 +514,40 @@ int editor_create_internal_file
 	Clipboard* content
 )
 {
-	editor_create_new_file(editor, 1);
-	Result result;
-	result_init(&result);
-
-	int ret = file_paste_clipboard(
-		&editor->actual_file->file,
-		content,
-		&editor->cursor,
-		&result
-	);
-
-	if (ret < 0) {
-		if (editor->debug_mode) {
-			log_write(
-				&editor->log,
-				"editor_create_internal_file: %s",
-				result_reason(&result)
-			);
+	int readonly = (content) ? 1 : 0;
+	
+	editor_create_new_file(editor, readonly);
+	
+	if (content) {
+		Result result;
+		result_init(&result);
+		
+		int ret = file_paste_clipboard(
+			&editor->actual_file->file,
+			content,
+			&editor->cursor,
+			&result
+		);
+	
+		if (ret < 0) {
+			if (editor->debug_mode) {
+				log_write(
+					&editor->log,
+					"editor_create_internal_file: %s",
+					result_reason(&result)
+				);
+			}
+	
+			result_free(&result);
+			return ret;
 		}
-
+	
 		result_free(&result);
-		return ret;
 	}
-
-	result_free(&result);
 
 	editor_cursor_move(editor, POS_ZERO);
 
-	editor->actual_file->file.dirty = 0;
+	editor->actual_file->file.dirty = 1;
 	// editor->actual_file->file.has_dirty_line = 0;
 	editor->actual_file->file.filename = (name != NULL)
 		? strdup(name)
@@ -773,7 +778,7 @@ void editor_close_file
 		return;
 	}
 
-	if (!untitled_empty && ef->file.dirty) {
+	if (!ef->internal && !untitled_empty && ef->file.dirty) {
 		prompt_init(
 			&editor->status_bar,
 			PROMPT_FILE_UNSAVED_CHANGES,
@@ -931,6 +936,29 @@ int editor_save_file(
 		return EIE_OK;
 	}
 
+	if (ef->internal) {
+		result_set_error(
+			result,
+			ERROR_FILE_READ_ONLY,
+			"editor_save_file: file is internal"
+		);
+
+		if (editor->debug_mode) {
+			log_write(
+				&editor->log,
+				"editor_save_file: tried to save a internal file"
+			);
+		}
+
+		prompt_init(
+			&editor->status_bar,
+			PROMPT_INTERNAL,
+			PT_INFO
+		);
+
+		return EIE_NOT_FATAL_ERROR;
+	}
+
 	if (ef->readonly) {
 		result_set_error(
 			result,
@@ -1003,11 +1031,6 @@ int editor_save_file(
 		ef->new_file = 0;
 	}
 
-	if (ef->internal) {
-		ef->internal = 0;
-	}
-
-
 	editor_file_update_metadata(ef);
 
 	if (editor->debug_mode) {
@@ -1035,6 +1058,10 @@ static int save_valid_files(Editor* editor) {
 		);
 
 		if (ef->type == EDITOR_FILE_PROTOTYPE) {
+			continue;
+		}
+		
+		if (ef->internal) {
 			continue;
 		}
 
@@ -1083,6 +1110,10 @@ static int handle_dirty_files(Editor* editor) {
 		EditorFile* ef = vector_get(&editor->files, i);
 
 		if (ef->type == EDITOR_FILE_PROTOTYPE) {
+			continue;
+		}
+		
+		if (ef->internal) {
 			continue;
 		}
 
