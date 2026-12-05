@@ -371,7 +371,7 @@ Given the program's simple nature and my goal of creating an editor that is basi
 
 ## Contributing
 
-Contributions, bug reports and suggestions are welcome.
+Contributions, bug reports and suggestions are welcome. For contributions guidelines, check the file [`AGENTS.md`](./AGENTS.md) even if you don't actually use an agent.
 
 Before reporting a bug, check if it has already been discovered
 in [`CHANGELOG.md`](./CHANGELOG.md).
