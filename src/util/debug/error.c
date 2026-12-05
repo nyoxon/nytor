@@ -4,7 +4,8 @@
 
 #include "util/debug/error.h"
 
-void result_init(Result* result) {
+void result_init(Result* result)
+{
 	if (!result) {
 		return;
 	}
@@ -13,7 +14,8 @@ void result_init(Result* result) {
 	result->reason = NULL;
 }
 
-int result_set_reason(Result* result, const char* reason) {
+int result_set_reason(Result* result, const char* reason)
+{
 	if (!result) {
 		return EIE_NOT_FATAL_ERROR;
 	}
@@ -41,7 +43,9 @@ int result_set_reason(Result* result, const char* reason) {
 	return EIE_OK;
 }
 
-int result_set_error(Result* result, enum ErrorType type, const char* reason) {
+int result_set_error(
+	Result* result, enum ErrorType type, const char* reason)
+{
 	if (!result) {
 		return EIE_OK;
 	}
@@ -50,7 +54,8 @@ int result_set_error(Result* result, enum ErrorType type, const char* reason) {
 	return result_set_reason(result, reason);
 }
 
-void result_free(Result* result) {
+void result_free(Result* result)
+{
 	if (!result) {
 		return;
 	}
@@ -60,18 +65,20 @@ void result_free(Result* result) {
 	result->type = ERROR_OK;
 }
 
-void result_ok(Result* result) {
+void result_ok(Result* result)
+{
 	if (!result) {
 		return;
 	}
-	
+
 	free(result->reason);
 	result->reason = NULL;
 
 	result->type = ERROR_OK;
 }
 
-const char* result_reason(const Result* result) {
+const char* result_reason(const Result* result)
+{
 	if (!result || !result->reason) {
 		return "no error message available";
 	}

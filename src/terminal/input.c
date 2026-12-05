@@ -12,15 +12,18 @@
 static struct termios orig_termios;
 static volatile sig_atomic_t raw_mode_enabled = 0;
 
-void hide_cursor() {
-	write(STDOUT_FILENO, "\033[?25l", 6);	
+void hide_cursor(void)
+{
+	write(STDOUT_FILENO, "\033[?25l", 6);
 }
 
-void show_cursor() {
+void show_cursor(void)
+{
 	write(STDOUT_FILENO, "\033[?25h", 6);
 }
 
-void clean_terminal() {
+void clean_terminal(void)
+{
 	show_cursor();
 	// write(STDOUT_FILENO, "\x1b]122\x07", strlen("\x1b]112\x07"));
 	write(STDOUT_FILENO, "\033[2J", 4);
@@ -31,15 +34,17 @@ void clean_terminal() {
 	}
 }
 
-void clean_prompt(size_t vsize) {
+void clean_prompt(size_t vsize)
+{
 	char tmp[50];
-	snprintf(tmp, sizeof(tmp), "\x1b[%ld;1H", vsize + 1);
+	snprintf(tmp, sizeof(tmp), "\x1b[%zu;1H", vsize + 1);
 
 	write(STDOUT_FILENO, tmp, strlen(tmp));
 	write(STDOUT_FILENO, "\x1b[K", 3);
 }
 
-void disable_raw_mode() {
+void disable_raw_mode(void)
+{
 	if (!raw_mode_enabled) {
 		return;
 	}
@@ -57,7 +62,8 @@ void disable_raw_mode() {
 	raw_mode_enabled = 0;
 }
 
-void enable_raw_mode() {
+void enable_raw_mode(void)
+{
 	if (raw_mode_enabled) {
 		return;
 	}
@@ -88,18 +94,21 @@ void enable_raw_mode() {
 	raw_mode_enabled = 1;
 }
 
-void activate_terminal() {
+void activate_terminal(void)
+{
 	enable_raw_mode();
 	mouse_on();
 }
 
-void deactivate_terminal() {
+void deactivate_terminal(void)
+{
 	clean_terminal();
 	disable_raw_mode();
-	mouse_off();	
+	mouse_off();
 }
 
-char* str_action(int index) {
+char* str_action(int index)
+{
 	switch (index) {
 	case ACTION_SAVE:
 		return strdup("save");
@@ -232,7 +241,8 @@ char* str_action(int index) {
 	}
 }
 
-char* str_modifier(uint32_t modifiers) {
+char* str_modifier(uint32_t modifiers)
+{
 	switch (modifiers) {
 	case KEY_MOD_CTRL:
 		return strdup("ctrl");
@@ -260,15 +270,14 @@ char* str_modifier(uint32_t modifiers) {
 	}
 }
 
-int normal_key_equal
-(
-	const struct normal_key* a,
-	const struct normal_key* b
-)
+int normal_key_equal(
+	const struct normal_key* a, const struct normal_key* b)
 {
-	if (a->content == KEY_CONTENT_NONE || b->content == KEY_CONTENT_NONE) {
+	if (a->content == KEY_CONTENT_NONE ||
+		b->content == KEY_CONTENT_NONE)
+	{
 		return 0;
 	}
-	
+
 	return a->content == b->content && a->modifiers == b->modifiers;
 }

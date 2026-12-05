@@ -11,11 +11,9 @@
 #include "terminal/parser.h"
 #include "util/types/u32string.h"
 
-struct plugin_result plugin_language_load(const char* name) {
-	struct plugin_result result = {
-		NULL,
-		0
-	};
+struct plugin_result plugin_language_load(const char* name)
+{
+	struct plugin_result result = {NULL, 0};
 
 	char path[PATH_MAX_LENGTH];
 
@@ -27,7 +25,7 @@ struct plugin_result plugin_language_load(const char* name) {
 
 	if (!plugin) {
 		result.error = 1;
-	} 
+	}
 
 	else {
 		result.handle = plugin;
@@ -36,7 +34,8 @@ struct plugin_result plugin_language_load(const char* name) {
 	return result;
 }
 
-void plugin_destroy(void* plugin) {
+void plugin_destroy(void* plugin)
+{
 	if (!plugin) {
 		return;
 	}
@@ -50,11 +49,8 @@ void plugin_destroy(void* plugin) {
 // informs the user that an error of this type has ocurred
 // and asks whether they want to continue anyway or exit
 // the program
-int handle_load_error
-(
-	const struct plugin_result* result,
-	const char* name
-)
+int handle_load_error(
+	const struct plugin_result* result, const char* name)
 {
 	clean_terminal();
 	fprintf(stderr, "failed to load language plugin: %s\n", name);
@@ -80,8 +76,8 @@ int handle_load_error
 		}
 
 		if (key == 'n' || key == 'N') {
-		   disable_raw_mode();
-		   return -1;
+			disable_raw_mode();
+			return -1;
 		}
 	}
 
@@ -89,8 +85,9 @@ int handle_load_error
 	return 0;
 }
 
-static void vector_plugin_destroy(void* ptr) {
-	LangPluginData* data = (LangPluginData*) ptr;
+static void vector_plugin_destroy(void* ptr)
+{
+	LangPluginData* data = (LangPluginData*)ptr;
 
 	if (data->lexer) {
 		data->lexer->destroy(data->lexer);
@@ -101,7 +98,8 @@ static void vector_plugin_destroy(void* ptr) {
 	}
 }
 
-int load_lang_plugins(Vector* out, Vector* plugin_names) {
+int load_lang_plugins(Vector* out, Vector* plugin_names)
+{
 	vector_init(out, sizeof(LangPluginData), vector_plugin_destroy);
 
 	int ret = 0;
@@ -131,13 +129,14 @@ int load_lang_plugins(Vector* out, Vector* plugin_names) {
 			continue;
 		}
 
-		#pragma GCC diagnostic push
-		#pragma GCC diagnostic ignored "-Wpedantic"
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpedantic"
 
 		// gcc will complain about void* conversion
-		plugin_init_t init = (plugin_init_t) dlsym(handle, "plugin_init");
+		plugin_init_t init =
+			(plugin_init_t)dlsym(handle, "plugin_init");
 
-		#pragma GCC diagnostic pop
+#pragma GCC diagnostic pop
 
 		if (!init) {
 			plugin_destroy(handle);
@@ -159,7 +158,11 @@ int load_lang_plugins(Vector* out, Vector* plugin_names) {
 			? lang_plugin->create_lexer()
 			: NULL;
 
-		LangPluginData data = { handle, lexer, lang_plugin, };
+		LangPluginData data = {
+			handle,
+			lexer,
+			lang_plugin,
+		};
 
 		vector_push(out, &data);
 	}
@@ -172,10 +175,12 @@ int load_lang_plugins(Vector* out, Vector* plugin_names) {
 	return ret;
 }
 
-void destroy_lang_plugins(Vector* lang_plugins) {
+void destroy_lang_plugins(Vector* lang_plugins)
+{
 	vector_free(lang_plugins);
 }
 
-int is_utf_word_char(uint32_t c) {
+int is_utf_word_char(uint32_t c)
+{
 	return (u32_is_printable(c) && !u32_isspace(c));
 }

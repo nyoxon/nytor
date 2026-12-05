@@ -7,8 +7,8 @@
 #include <ctype.h>
 #include <math.h>
 
-#include "editor/core/cmd.h" 
-#include "editor/core/auto_complete.h" 
+#include "editor/core/cmd.h"
+#include "editor/core/auto_complete.h"
 #include "editor/core/action.h"
 #include "plugins/lua_plugin.h"
 #include "util/files.h"
@@ -18,10 +18,12 @@
 #define LOC_DECAI 20
 #define LOC_PROP 0.5
 
-#define LOCALITY(dx, dy) (exp(-(dy + LOC_FACTOR * dx  / (1 + dy)) / LOC_DECAI))
+#define LOCALITY(dx, dy)                                             \
+	(exp(-(dy + LOC_FACTOR * dx / (1 + dy)) / LOC_DECAI))
 #define SCORE(f, l) ((1 - LOC_PROP) * log(1 + f) + LOC_PROP * l)
 
-static int u32string_cmp(const void* a, const void* b) {
+static int u32string_cmp(const void* a, const void* b)
+{
 	const u32string* sa = a;
 	const u32string* sb = b;
 
@@ -40,20 +42,25 @@ static int u32string_cmp(const void* a, const void* b) {
 	return (a_size > b_size) - (a_size < b_size);
 }
 
-static int utf8_prefix_matches(const u32string* prefix, const char* candidate) {
+static int
+utf8_prefix_matches(const u32string* prefix, const char* candidate)
+{
 	u32string decoded = u32string_from(candidate);
 	size_t prefix_size = u32string_size(prefix);
 	int matches = u32string_size(&decoded) >= prefix_size;
 
 	for (size_t i = 0; matches && i < prefix_size; i++) {
-		matches = u32string_char(prefix, i) == u32string_char(&decoded, i);
+		matches =
+			u32string_char(prefix, i) == u32string_char(&decoded, i);
 	}
 
 	u32string_free(&decoded);
 	return matches;
 }
 
-static void get_cmd_candidates(Vector* candidates, const u32string* string) {
+static void
+get_cmd_candidates(Vector* candidates, const u32string* string)
+{
 	size_t string_size = u32string_size(string);
 
 	for (size_t i = 0; i < COMMANDS_COUNT; i++) {
@@ -69,19 +76,21 @@ static void get_cmd_candidates(Vector* candidates, const u32string* string) {
 			vector_push(candidates, &candidate);
 		}
 	}
-	
+
 	// new
 	lua_plugin_candidates(candidates, string);
 }
 
-static void get_file_and_dirname
-(
-	const u32string* string,
-	char** filename,
-	char** dirname
-) 
+static void get_file_and_dirname(
+	const u32string* string, char** filename, char** dirname)
 {
-	if (!filename || !dirname || u32string_is_empty(string)) {
+	if (!filename || !dirname) {
+		return;
+	}
+
+	*filename = NULL;
+	*dirname = NULL;
+	if (u32string_is_empty(string)) {
 		return;
 	}
 
@@ -90,43 +99,47 @@ static void get_file_and_dirname
 	uint32_t* last_slash = u32string_rchr(string, U'/');
 
 	*filename = u32_to_utf8(
-		(last_slash == NULL)
-			? u32string_into_ptr_const(string)
-			: last_slash + 1,
+		(last_slash == NULL) ? u32string_into_ptr_const(string)
+							 : last_slash + 1,
 
-		(last_slash == NULL)
-			? string_size
-			: string_size - (last_slash -
-				u32string_into_ptr((u32string*) string)) - 1 
-	);
-	
+		(last_slash == NULL) ? string_size
+							 : string_size -
+				(last_slash -
+				 u32string_into_ptr((u32string*)string)) -
+				1);
+	if (!*filename) {
+		return;
+	}
+
 	if (last_slash) {
 		if (last_slash - u32string_into_ptr_const(string) == 0 &&
-			u32string_char(string, 0) == U'/') 
+			u32string_char(string, 0) == U'/')
 		{
 			*dirname = strdup("/");
 		}
-		
+
 		else {
 			*dirname = u32_to_utf8(
 				u32string_into_ptr_const(string),
-				last_slash - u32string_into_ptr_const(string)
-			);
+				last_slash - u32string_into_ptr_const(string));
 		}
 	}
-	
+
 	else {
 		*dirname = strdup(".");
 	}
+
+	if (!*dirname) {
+		free(*filename);
+		*filename = NULL;
+	}
 }
 
-static void get_file_candidates
-(
-	Vector* candidates, 
-	const u32string* string
-) 
+static void
+get_file_candidates(Vector* candidates, const u32string* string)
 {
-	char* filename = NULL; char* dirname = NULL;
+	char* filename = NULL;
+	char* dirname = NULL;
 	get_file_and_dirname(string, &filename, &dirname);
 
 	if (!filename || !dirname) {
@@ -164,12 +177,14 @@ static void get_file_candidates
 			strcmp(entry->d_name, "..") == 0)
 		{
 			continue;
-		} 
+		}
 
 		u32string filename_candidate = u32string_from(entry->d_name);
-		int matches = u32string_size(&filename_candidate) >= prefix_size;
+		int matches =
+			u32string_size(&filename_candidate) >= prefix_size;
 		for (size_t i = 0; matches && i < prefix_size; i++) {
-			matches = prefix[i] == u32string_char(&filename_candidate, i);
+			matches =
+				prefix[i] == u32string_char(&filename_candidate, i);
 		}
 		u32string_free(&filename_candidate);
 		if (matches) {
@@ -179,7 +194,7 @@ static void get_file_candidates
 				if (strcmp(dirname, "/") != 0) {
 					u32string_appendu8(&name, dirname);
 				}
-				
+
 				u32string_push(&name, U'/');
 			}
 
@@ -188,7 +203,8 @@ static void get_file_candidates
 			struct stat entry_stat;
 			int is_directory = entry->d_type == DT_DIR ||
 				(entry->d_type == DT_UNKNOWN &&
-				 fstatat(dirfd(dir), entry->d_name, &entry_stat, 0) == 0 &&
+				 fstatat(dirfd(dir), entry->d_name, &entry_stat, 0) ==
+					 0 &&
 				 S_ISDIR(entry_stat.st_mode));
 			if (is_directory) {
 				u32string_push(&name, U'/');
@@ -201,14 +217,11 @@ static void get_file_candidates
 	free(filename);
 	free(dirname);
 
-	closedir(dir);	
+	closedir(dir);
 }
 
-static Vector get_autocomp_candidates
-(
-	AutoCompType type,
-	const u32string* string
-) 
+static Vector
+get_autocomp_candidates(AutoCompType type, const u32string* string)
 {
 	Vector candidates;
 	vector_init(&candidates, sizeof(u32string), u32string_destructor);
@@ -227,9 +240,9 @@ static Vector get_autocomp_candidates
 	}
 
 	qsort(
-		candidates.data, 
-		candidates.size, 
-		candidates.elem_size, 
+		candidates.data,
+		candidates.size,
+		candidates.elem_size,
 		u32string_cmp);
 
 	return candidates;
@@ -237,20 +250,20 @@ static Vector get_autocomp_candidates
 
 /// --- AUTOCOMP_PROMPT ---
 
-static int should_add_space(const u32string* text, size_t x) {
-	return (x == u32string_size(text) ||
-		(x + 1 < u32string_size(text) && 
-			u32_isspace(u32string_char(text, x + 1))));
+static int should_add_space(const u32string* text, size_t x)
+{
+	return (
+		x == u32string_size(text) ||
+		(x + 1 < u32string_size(text) &&
+		 u32_isspace(u32string_char(text, x + 1))));
 }
 
-static void autocomp_prompt
-(
+static void autocomp_prompt(
 	Editor* editor,
 	const uint32_t* suffix,
 	size_t suffix_size,
 	size_t prefix_size,
-	AutoCompType type
-)
+	AutoCompType type)
 {
 	u32string* text = &editor->status_bar.buf;
 
@@ -258,22 +271,16 @@ static void autocomp_prompt
 		? 1
 		: editor->status_bar.cursor.pos.x;
 
-	u32string_insert_range_raw(
-		text,
-		x,
-		suffix,
-		suffix_size
-	);
+	u32string_insert_range_raw(text, x, suffix, suffix_size);
 
 	int additional = 1;
 
 	if (type == AUTOCOMP_FILE) {
 		char* name = u32_to_utf8(
 			u32string_into_ptr_const(text) + x - prefix_size,
-			prefix_size + suffix_size
-		);
+			prefix_size + suffix_size);
 
-		if (isdir(name)) {
+		if (name && isdir(name)) {
 			additional = 0;
 		}
 
@@ -283,12 +290,7 @@ static void autocomp_prompt
 	x += suffix_size;
 
 	if (additional && should_add_space(text, x)) {
-		u32string_insert_range_raw(
-			text,
-			x,
-			U" ",
-			1
-		);
+		u32string_insert_range_raw(text, x, U" ", 1);
 
 		x++;
 	}
@@ -297,17 +299,16 @@ static void autocomp_prompt
 	prompt_cursor_update(&editor->status_bar);
 }
 
-static WindowResult on_select_autocomp_prompt(void* userdata) {
+static WindowResult on_select_autocomp_prompt(void* userdata)
+{
 	assert(userdata != NULL);
 
 	Editor* editor = userdata;
 	Vector* candidates = &editor->window.content;
 	size_t x = editor->autocomp_prompt_prefix_start;
 
-	const u32string* selected = vector_get_const(
-		candidates,
-		editor->window.cursor.pos.y
-	);
+	const u32string* selected =
+		vector_get_const(candidates, editor->window.cursor.pos.y);
 
 	size_t prefix_size = editor->status_bar.cursor.pos.x - x;
 	size_t suffix_size = u32string_size(selected) - prefix_size;
@@ -319,13 +320,13 @@ static WindowResult on_select_autocomp_prompt(void* userdata) {
 		u32string_into_ptr_const(selected) + prefix_size,
 		suffix_size,
 		prefix_size,
-		type
-	);
+		type);
 
 	return WINDOW_CLOSE;
 }
 
-int editor_autocomp_prompt(Editor* editor) {
+int editor_autocomp_prompt(Editor* editor)
+{
 	size_t x = editor->status_bar.cursor.pos.x;
 
 	if (x == 0) {
@@ -339,11 +340,10 @@ int editor_autocomp_prompt(Editor* editor) {
 	if (x == size) {
 		x--;
 	}
-	
+
 	// if the cursor is not over a word_char, is it
 	// immediately after a word_char?
 	if (!is_utf_word_char(u32string_char(buf, x))) {
-
 		// no
 		if (x == 0 || !is_utf_word_char(u32string_char(buf, x - 1))) {
 			return -1;
@@ -366,10 +366,8 @@ int editor_autocomp_prompt(Editor* editor) {
 
 	Vector candidates;
 
-	u32string u32prefix = u32string_from_raw_copy(
-		prefix,
-		prefix_size
-	);
+	u32string u32prefix =
+		u32string_from_raw_copy(prefix, prefix_size);
 
 	AutoCompType type;
 
@@ -393,10 +391,7 @@ int editor_autocomp_prompt(Editor* editor) {
 	}
 
 	else if (candidates.size == 1) {
-		const u32string* word = vector_get_const(
-			&candidates,
-			0
-		);
+		const u32string* word = vector_get_const(&candidates, 0);
 
 		uint32_t suffix_size = u32string_size(word) - prefix_size;
 
@@ -405,12 +400,11 @@ int editor_autocomp_prompt(Editor* editor) {
 			u32string_into_ptr_const(word) + prefix_size,
 			suffix_size,
 			prefix_size,
-			type
-		);
+			type);
 
 		vector_free(&candidates);
 
-		return 0;		
+		return 0;
 	}
 
 	float sw = 0.4;
@@ -420,25 +414,23 @@ int editor_autocomp_prompt(Editor* editor) {
 		u32string_size(&editor->status_bar.label) +
 			editor->status_bar.cursor.pos.x,
 
-		editor->tsize.rows * ( 1 - sh) - 2
-	};
+		editor->tsize.rows * (1 - sh) - 2};
 
 	WindowOptions options = {
 		.pos_type = WINDOWPOS_CUSTOM,
 		.pos = pos,
 		.sw = sw,
 		.sh = sh,
-		.tab_size = editor->actual_file->file.tab_size,
+		.tab_size = editor_get_actual_file(editor)->file.tab_size,
 		.tsize = editor->tsize,
-		.on_select = on_select_autocomp_prompt
-	};
+		.on_select = on_select_autocomp_prompt};
 
 	editor->window = window_new(&options);
 	editor->has_window = 1;
 
 	editor->window.content = candidates;
 
-	return 0;	
+	return 0;
 }
 
 
@@ -456,7 +448,8 @@ typedef struct {
 	double locality;
 } Score;
 
-static int word_cmp(const void* a, const void* b) {
+static int word_cmp(const void* a, const void* b)
+{
 	const WordFreq* wa = a;
 	const WordFreq* wb = b;
 
@@ -484,87 +477,70 @@ static int word_cmp(const void* a, const void* b) {
 	}
 }
 
-static void autocomp_word
-(
+static void autocomp_word(
 	Editor* editor,
 	u32string* text,
 	const uint32_t* suffix,
-	size_t suffix_size
-)
+	size_t suffix_size)
 {
 	// necessarily greater than 0, otherwise
-	// this function would not have been called	
+	// this function would not have been called
 	size_t x = editor->cursor.pos.x;
 	size_t added = 0;
 
 	if (suffix_size > 0) {
-		u32string_insert_range_raw(
-			text,
-			x,
-			suffix,
-			suffix_size
-		);
+		u32string_insert_range_raw(text, x, suffix, suffix_size);
 
 		x += suffix_size;
 		added += suffix_size;
 	}
 
 	if (should_add_space(text, x)) {
-		u32string_insert_range_raw(
-			text,
-			x,
-			U" ",
-			1
-		);
+		u32string_insert_range_raw(text, x, U" ", 1);
 
 		x++;
 		added += 1;
 	}
 
-	Position cursor_remove = (Position) { editor->cursor.pos.x, 
-		editor->cursor.pos.y };
+	Position cursor_remove =
+		(Position){editor->cursor.pos.x, editor->cursor.pos.y};
 
 	editor->cursor.pos.x = x;
 	editor_cursor_update(editor);
-	
+
 	if (added > 0) {
-		Position cursor_insert = (Position) { x, editor->cursor.pos.y };
+		Position cursor_insert = (Position){x, editor->cursor.pos.y};
 
 
 		Position start = cursor_remove;
 		Position end = cursor_insert;
 
-		u32string op_text = u32string_slice(
-			text,
-			start.x,
-			end.x
-		);
+		u32string op_text = u32string_slice(text, start.x, end.x);
 
 		Operation op = operation_create_insert(
-			start, end,
-			cursor_remove, cursor_insert,
-			op_text
-		);
+			start, end, cursor_remove, cursor_insert, op_text);
 
-		stack_clear(&editor->actual_file->redo);
-		stack_push(&editor->actual_file->undo, &op);
+		stack_clear(&editor_get_actual_file(editor)->redo);
+		stack_push(&editor_get_actual_file(editor)->undo, &op);
 
-		file_set_line_dirty(&editor->actual_file->file, editor->cursor.pos.y);
-		file_set_has_dirty_line(&editor->actual_file->file);
-		editor->actual_file->file.dirty = 1;
+		file_set_line_dirty(
+			&editor_get_actual_file(editor)->file,
+			editor->cursor.pos.y);
+		file_set_has_dirty_line(
+			&editor_get_actual_file(editor)->file);
+		editor_get_actual_file(editor)->file.dirty = 1;
 	}
 }
 
-static WindowResult on_select_autocomp(void* userdata) {
+static WindowResult on_select_autocomp(void* userdata)
+{
 	assert(userdata != NULL);
 
 	Editor* editor = userdata;
 	Vector* candidates = &editor->window.content;
 
 	u32string* text = file_get_line_text(
-		&editor->actual_file->file,
-		editor->cursor.pos.y
-	);
+		&editor_get_actual_file(editor)->file, editor->cursor.pos.y);
 
 	size_t cursor_x = editor->cursor.pos.x;
 
@@ -577,7 +553,7 @@ static WindowResult on_select_autocomp(void* userdata) {
 	if (x == size) {
 		x--;
 	}
-	
+
 	IsWordChar is_word = editor_get_IsWordChar(editor);
 
 	// necessarily in a valid position, otherwise
@@ -586,10 +562,8 @@ static WindowResult on_select_autocomp(void* userdata) {
 		x--;
 	}
 
-	const u32string* selected = vector_get_const(
-		candidates,
-		editor->window.cursor.pos.y
-	);
+	const u32string* selected =
+		vector_get_const(candidates, editor->window.cursor.pos.y);
 
 	size_t prefix_size = editor->cursor.pos.x - x;
 	size_t suffix_size = u32string_size(selected) - prefix_size;
@@ -598,19 +572,14 @@ static WindowResult on_select_autocomp(void* userdata) {
 		editor,
 		text,
 		u32string_into_ptr_const(selected) + prefix_size,
-		suffix_size
-	);
+		suffix_size);
 
 	return WINDOW_CLOSE;
 }
 
 
-static int hash_increment_or_insert
-(
-	HashTable* ht,
-	u32string* key,
-	double locality
-)
+static int hash_increment_or_insert(
+	HashTable* ht, u32string* key, double locality)
 {
 	Score* score = hash_table_get(ht, key);
 
@@ -625,10 +594,7 @@ static int hash_increment_or_insert
 	}
 
 	else {
-		Score score = {
-			.frequency = 1,
-			.locality = locality
-		};
+		Score score = {.frequency = 1, .locality = locality};
 
 		hash_table_insert(ht, key, &score);
 
@@ -636,54 +602,49 @@ static int hash_increment_or_insert
 	}
 }
 
-static HashTable find_prefixed_words
-(
-	const Editor* editor,
-	const uint32_t* prefix,
-	size_t prefix_size
-) 
+static HashTable find_prefixed_words(
+	const Editor* editor, const uint32_t* prefix, size_t prefix_size)
 {
-	size_t lines = file_num_lines(&editor->actual_file->file);
+	size_t lines =
+		file_num_lines(&editor_get_actual_file_const(editor)->file);
 
 	// pattern = "tre"
-	u32string pattern = u32string_from_raw_copy(
-		prefix,
-		prefix_size
-	);
+	u32string pattern = u32string_from_raw_copy(prefix, prefix_size);
 
-	IsWordChar is_word = editor_get_IsWordChar(editor);;
+	IsWordChar is_word = editor_get_IsWordChar(editor);
+	;
 
 	HashTable words = hash_table_new(
-		sizeof(u32string),			// key
+		sizeof(u32string), // key
 		u32string_destructor,
 
-		sizeof(Score),				// value
+		sizeof(Score), // value
 		NULL,
 
 		hash_u32string,
-		equals_u32string
-	);
+		equals_u32string);
 
 	Position cursor_pos = editor->cursor.pos;
 
 	for (size_t i = 0; i < lines; i++) {
-		const u32string* text = file_get_line_text(
-			&editor->actual_file->file,
-			i
-		);
+		const u32string* text = file_get_line_text_const(
+			&editor_get_actual_file_const(editor)->file, i);
 
 		size_t size = u32string_size(text);
 		ssize_t index;
 		size_t pos = 0;
 
-		while ((index = u32string_find(text, pos, size, &pattern)) >= 0) {
+		while ((index = u32string_find(text, pos, size, &pattern)) >=
+			   0)
+		{
 			// found: treant
 			//           x
 			size_t x = index + prefix_size;
 
 			// found: abctre
 			//           i x
-			if (index > 0 && is_word(u32string_char(text, index - 1))) {
+			if (index > 0 && is_word(u32string_char(text, index - 1)))
+			{
 				pos = x;
 				continue;
 			}
@@ -693,8 +654,8 @@ static HashTable find_prefixed_words
 			}
 
 			// found the prefix itself
-			if (i == cursor_pos.y && 
-				cursor_pos.x >= (size_t) index && cursor_pos.x <= x) 
+			if (i == cursor_pos.y && cursor_pos.x >= (size_t)index &&
+				cursor_pos.x <= x)
 			{
 				pos = x;
 				continue;
@@ -702,13 +663,15 @@ static HashTable find_prefixed_words
 
 			u32string word = u32string_slice(text, index, x);
 
-			double dy = labs((ssize_t) cursor_pos.y - (ssize_t) i);
-			double dx = labs((ssize_t) cursor_pos.x - (ssize_t) index);
+			double dy = labs((ssize_t)cursor_pos.y - (ssize_t)i);
+			double dx = labs((ssize_t)cursor_pos.x - (ssize_t)index);
 
 			double locality = LOCALITY(dx, dy);
 
 			// incremented, then free word
-			if (hash_increment_or_insert(&words, &word, locality) == 1) {
+			if (hash_increment_or_insert(&words, &word, locality) ==
+				1)
+			{
 				u32string_free(&word);
 			}
 
@@ -767,7 +730,7 @@ static HashTable find_prefixed_words
 
 // static Vector keep_only_prefixed
 // (
-// 	const Vector* v, 
+// 	const Vector* v,
 // 	const u32string* u32prefix
 // )
 // {
@@ -793,23 +756,16 @@ static HashTable find_prefixed_words
 // 	return only_prefixed;
 // }
 
-static Vector get_ordened_words
-(
-	const Editor* editor,
-	const uint32_t* prefix,
-	size_t prefix_size
-)
+static Vector get_ordened_words(
+	const Editor* editor, const uint32_t* prefix, size_t prefix_size)
 {
 	Vector strings;
 	vector_init(&strings, sizeof(u32string), u32string_destructor);
 
 
 	/// --- FIND WORDS AND SET CLONER ---
-	HashTable prefixed_words = find_prefixed_words(
-		editor,
-		prefix,
-		prefix_size
-	);
+	HashTable prefixed_words =
+		find_prefixed_words(editor, prefix, prefix_size);
 
 	Vector words;
 	vector_init(&words, sizeof(WordFreq), NULL);
@@ -826,10 +782,8 @@ static Vector get_ordened_words
 
 		WordFreq word;
 
-		u32string word_string = u32string_from_raw(
-			u32string_into_ptr(string),
-			size
-		);
+		u32string word_string =
+			u32string_from_raw(u32string_into_ptr(string), size);
 
 		word.string = word_string;
 
@@ -839,19 +793,14 @@ static Vector get_ordened_words
 		word.locality = score->locality;
 
 		vector_push(&words, &word);
-		
+
 		free(entry->key);
 		free(entry->value);
 	}
 
 	free(prefixed_words.entries);
 
-	qsort(
-		words.data,
-		words.size,
-		words.elem_size,
-		word_cmp
-	);
+	qsort(words.data, words.size, words.elem_size, word_cmp);
 
 	for (size_t i = 0; i < words.size; i++) {
 		// WordFreq* w = vector_get(&words, i);
@@ -870,25 +819,20 @@ static Vector get_ordened_words
 	return strings;
 }
 
-int editor_autocomp_word(Editor* editor) {
+int editor_autocomp_word(Editor* editor)
+{
 	if (editor->cursor.pos.x == 0) {
 		return -1;
 	}
 
-	if (editor->actual_file->readonly) {
-		prompt_init(
-			&editor->status_bar,
-			PROMPT_READONLY,
-			PT_INFO
-		);
+	if (editor_get_actual_file(editor)->readonly) {
+		prompt_init(&editor->status_bar, PROMPT_READONLY, PT_INFO);
 
 		return -1;
 	}
 
 	const u32string* text = file_get_line_text(
-		&editor->actual_file->file,
-		editor->cursor.pos.y
-	);
+		&editor_get_actual_file(editor)->file, editor->cursor.pos.y);
 
 	size_t cursor_x = editor->cursor.pos.x;
 	size_t size = u32string_size(text);
@@ -903,13 +847,12 @@ int editor_autocomp_word(Editor* editor) {
 	if (x == size) {
 		x--;
 	}
-	
+
 	IsWordChar is_word = editor_get_IsWordChar(editor);
 
 	// if the cursor is not over a word_char, is it
 	// immediately after a word_char?
 	if (!is_word(u32string_char(text, x))) {
-
 		// no
 		if (x == 0 || !is_word(u32string_char(text, x - 1))) {
 			return -1;
@@ -932,17 +875,15 @@ int editor_autocomp_word(Editor* editor) {
 
 	// "asd"
 	// -p--
-	const uint32_t* prefix = u32string_into_ptr_const(text) + word_start;
+	const uint32_t* prefix =
+		u32string_into_ptr_const(text) + word_start;
 	size_t prefix_size = word_end - word_start;
 	if (prefix_size == 0) {
 		return -1;
 	}
 
-	Vector candidates = get_ordened_words(
-		editor,
-		prefix, 
-		prefix_size
-	);
+	Vector candidates =
+		get_ordened_words(editor, prefix, prefix_size);
 
 	if (candidates.size == 0) {
 		vector_free(&candidates);
@@ -951,13 +892,10 @@ int editor_autocomp_word(Editor* editor) {
 	}
 
 	else if (candidates.size == 1) {
-		u32string* text_mut = (u32string*) text;
+		u32string* text_mut = (u32string*)text;
 		text = NULL;
 
-		WordFreq* wf = vector_get(
-			&candidates,
-			0
-		);
+		WordFreq* wf = vector_get(&candidates, 0);
 
 		u32string word = wf->string;
 
@@ -967,8 +905,7 @@ int editor_autocomp_word(Editor* editor) {
 			editor,
 			text_mut,
 			u32string_into_ptr_const(&word) + prefix_size,
-			suffix_size
-		);
+			suffix_size);
 
 		u32string_free(&wf->string);
 		vector_free(&candidates);
@@ -983,23 +920,21 @@ int editor_autocomp_word(Editor* editor) {
 
 	size_t pos_x = editor->cursor.pos.x;
 	size_t pos_y = (editor->cursor.pos.y > editor->tsize.rows / 2)
-		? (editor->cursor.pos.y == 0)
-			? 0
+		? (editor->cursor.pos.y == 0) ? 0
 			// 2 = 1 (window_border) + 1 (editor->cursor.pos.y)
 			: (editor->cursor.pos.y > height + 2)
-				? editor->cursor.pos.y - height - 2
-				: editor->cursor.pos.y - 1
+			? editor->cursor.pos.y - height - 2
+			: editor->cursor.pos.y - 1
 		: editor->cursor.pos.y + 1;
 
 	WindowOptions options = {
 		.pos_type = WINDOWPOS_CUSTOM,
-		.pos = (Position) { pos_x, pos_y },
+		.pos = (Position){pos_x, pos_y},
 		.sw = sw,
 		.sh = sh,
-		.tab_size = editor->actual_file->file.tab_size,
+		.tab_size = editor_get_actual_file(editor)->file.tab_size,
 		.tsize = editor->tsize,
-		.on_select = on_select_autocomp
-	};
+		.on_select = on_select_autocomp};
 
 	editor->window = window_new(&options);
 	editor->has_window = 1;

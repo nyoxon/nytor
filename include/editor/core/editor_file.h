@@ -70,7 +70,6 @@
 #define HISTORY_CAPACITY 200
 
 
-
 /// @brief Some metadata associated with a file
 ///
 /// It's necessary because when the program saves
@@ -101,7 +100,6 @@ typedef struct {
 
 /// @var FileMetadata:size
 /// Last known file size
-
 
 
 /// @brief Options for the initialization of a @b EditorFile
@@ -146,7 +144,6 @@ typedef struct {
 /// Global fd of the file-watching mechanism (Editor::file_watch_fd)
 
 
-
 /// @brief Type of a @b EditorFile
 ///
 /// See the documentation of editor_file.c for more information
@@ -154,7 +151,6 @@ typedef enum {
 	EDITOR_FILE_LOADED,
 	EDITOR_FILE_PROTOTYPE,
 } EditorFileType;
-
 
 
 /// @brief Only known data of a prototype @b EditorFile
@@ -165,8 +161,6 @@ typedef struct {
 
 /// @var EditorFilePrototypeData::options
 /// Literally a @b EditorFileOptions
-
-
 
 
 /// @brief A high-level abstraction of a file
@@ -186,7 +180,7 @@ typedef struct {
 typedef struct {
 	File file;
 	int new_file;
-	int tokenized;	// the file was tokenized at least 1 time
+	int tokenized; // the file was tokenized at least 1 time
 
 	EditorFileType type;
 
@@ -212,7 +206,7 @@ typedef struct {
 	int watch_descriptor;
 	int watch_file_descriptor;
 	int file_watch_fd;
-	
+
 	FileMetadata metadata;
 
 	int externally_modified;
@@ -296,7 +290,7 @@ typedef struct {
 
 /// @var EditorFile::replace
 /// Indicates whether the editor is performing a replacement operation and
-/// that EditorFile::replace_pattern and EditorFile::replace_text 
+/// that EditorFile::replace_pattern and EditorFile::replace_text
 /// can be used.
 ///
 /// It is the responsibility of the replacement function to
@@ -358,9 +352,8 @@ typedef struct {
 /// @var EditorFile::watch_descriptor
 /// The watch descriptor associated with this file
 ///
-/// A internal file does not have a watcher.
-/// A normal file has a watcher on the file itself.
-/// A new file has a watcher on the parent directory.
+/// Actually, the watcher is associated with the parent
+/// directory of the file
 ///
 /// file_watch_fd < 0 means that the file is not being
 /// watched
@@ -383,8 +376,6 @@ typedef struct {
 /// the filesystem, of the file has been changed
 
 
-
-
 /// @brief Create a prototype @b EditorFile
 ///
 /// Create and return a @b EditorFile with
@@ -404,10 +395,11 @@ typedef struct {
 /// necessary for the initialization of a normal file.
 /// For this reason, options->filename should be @b NULL
 /// only if the @b editor_file_open is called immediately
-/// after this function.  
+/// after this function.
+///
+/// @note The functions returns the value itself because
+/// it cannot fails (fails means the program crashing)
 EditorFile editor_file_prototype(const EditorFileOptions* options);
-
-
 
 
 /// @brief Create a loaded @b EditorFile
@@ -426,14 +418,12 @@ EditorFile editor_file_prototype(const EditorFileOptions* options);
 ///
 /// @pre The @b ef must point to a prototype @b EditorFile
 /// @note Allocates dynamic memory
-int editor_file_open
-(
+/// @note EditorFileOptions::path can be null, which means
+/// a virtual file will be created
+int editor_file_open(
 	EditorFile* ef, // a prototype
 	const Vector* lang_plugins_data,
-	Result* result
-);
-
-
+	Result* result);
 
 
 /// @brief Destroy a @b EditorFile
@@ -443,9 +433,6 @@ int editor_file_open
 ///
 /// @param ef Pointer to a @b EditorFile structure
 void editor_file_free(EditorFile* ef);
-
-
-
 
 
 /// @brief Associate a language plugin with a file
@@ -464,14 +451,10 @@ void editor_file_free(EditorFile* ef);
 /// @pre ef must be a loaded @b EditorFile
 /// @note It is not an error to pass a NULL filename; the
 ///    function will simply return immediately
-void editor_file_set_lang_plugin
-(
+void editor_file_set_lang_plugin(
 	EditorFile* ef,
 	const char* filename,
-	const Vector* lang_plugins_data
-);
-
-
+	const Vector* lang_plugins_data);
 
 
 /// @brief Change the language used by the file
@@ -484,14 +467,10 @@ void editor_file_set_lang_plugin
 /// @param lang_plugins_data Editor::lang_plugins_data
 ///
 /// @return Negative means that the change has failed
-int editor_file_change_lang
-(
+int editor_file_change_lang(
 	EditorFile* ef,
 	const char* lang_name,
-	const Vector* lang_plugins_data
-);
-
-
+	const Vector* lang_plugins_data);
 
 
 /// @brief Create a watcher for the file
@@ -505,14 +484,21 @@ int editor_file_change_lang
 /// @param ef Pointer to a @b EditorFile structure
 /// @param filename Filename of the file
 /// @param file_watch_fd Editor::file_watch_fd
-void editor_file_set_watcher
-(
-	EditorFile* ef, 
-	const char* filename,
-	int file_watch_fd
-);
+void editor_file_set_watcher(
+	EditorFile* ef, const char* filename, int file_watch_fd);
 
 
+/// @brief Rebind the file-level watcher to the current inode
+///
+/// An atomic save replaces the file's inode. On platforms whose
+/// file watcher follows the inode (kqueue), the previous watcher
+/// must be removed and recreated for the new file. This is a
+/// no-op on inotify, where the watcher is on the parent directory.
+///
+/// @param ef Pointer to a @b EditorFile structure
+/// @param file_watch_fd Editor::file_watch_fd
+void editor_file_refresh_file_watcher(
+	EditorFile* ef, int file_watch_fd);
 
 
 /// @brief Remove the watcher of the file
@@ -524,8 +510,6 @@ void editor_file_set_watcher
 void editor_file_del_watcher(EditorFile* ef, int file_watch_fd);
 
 
-
-
 /// @brief Update @b EditorFile::metadata
 ///
 /// Should be called after saving the file
@@ -534,14 +518,10 @@ void editor_file_del_watcher(EditorFile* ef, int file_watch_fd);
 void editor_file_update_metadata(EditorFile* ef);
 
 
-
-
 /// @brief Callback on a modified notification
 ///
 /// @param ef Pointer to a @b EditorFile structure
 void handle_file_modified(EditorFile* ef);
-
-
 
 
 /// @brief Callback on a deleted notification
@@ -551,16 +531,11 @@ void handle_file_modified(EditorFile* ef);
 void handle_file_deleted(EditorFile* ef, int file_watch_fd);
 
 
-
-
 /// @brief Callback on a movedfrom notification
 ///
 /// @param ef Pointer to a @b EditorFile structure
 /// @param file_watch_fd Editor::file_watch_fd
 void handle_file_moved_from(EditorFile* ef, int file_watch_fd);
-
-
-
 
 
 /// @brief Callback on moveinto notification
@@ -569,16 +544,10 @@ void handle_file_moved_from(EditorFile* ef, int file_watch_fd);
 void handle_file_moved_into(EditorFile* ef);
 
 
-
-
-
 /// @brief Callback on attribchanged notification
 ///
 /// @param ef Pointer to a @b EditorFile structure
 void handle_file_attrib_changed(EditorFile* ef);
-
-
-
 
 
 /// @brief Callback on create notification
@@ -586,9 +555,6 @@ void handle_file_attrib_changed(EditorFile* ef);
 /// @param ef Pointer to a @b EditorFile structure
 /// @param file_watch_fd Editor::file_watch_fd
 void handle_file_create(EditorFile* ef, int file_watch_fd);
-
-
-
 
 
 /// @brief Synchronize the content of the file
@@ -601,11 +567,8 @@ void handle_file_create(EditorFile* ef, int file_watch_fd);
 ///
 /// @return Negative means a error has occurred
 ///
-/// @pre The file must be a normal one
+/// @pre The file must be normal
 int editor_file_sync(EditorFile* ef, Result* result);
-
-
-
 
 
 /// @brief Indicates whether the file has changed
@@ -620,15 +583,10 @@ int editor_file_sync(EditorFile* ef, Result* result);
 int editor_file_changed(const EditorFile* ef);
 
 
-
-
 /// @brief Set EditorFile::readonly to 1
 ///
 /// @param ef Pointer to a @b EditorFile structure
 void editor_file_set_readonly(EditorFile* ef);
-
-
-
 
 
 /// @brief Try to set EditorFile::readonly to 0

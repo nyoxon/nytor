@@ -3,18 +3,17 @@
 
 #include "editor/editor.h"
 
-// executes a Lua plugin file when a 
+// executes a Lua plugin file when a
 // Lua shared library is available
-// the editor itself has no link-time 
+// the editor itself has no link-time
 // or startup dependency on Lua
 int lua_plugin_run(
-	Editor* editor, 
-	const char* path, 
+	Editor* editor,
+	const char* path,
 	int argc,
 	char** argv,
-	char* error, 
-	size_t error_size
-);
+	char* error,
+	size_t error_size);
 
 int lua_plugin_run_string(
 	Editor* editor,
@@ -22,22 +21,15 @@ int lua_plugin_run_string(
 	int argc,
 	char** argv,
 	char* error,
-	size_t error_size
-);
+	size_t error_size);
 
-// resolve a command name using the 
+// resolve a command name using the
 // configured plugin search order
-int lua_plugin_find(
-	const char* name, 
-	char* path, 
-	size_t path_size
-);
+int lua_plugin_find(const char* name, char* path, size_t path_size);
 
-// add discoverable Lua plugin command 
+// add discoverable Lua plugin command
 // names matching prefix to candidates
 void lua_plugin_candidates(
-	Vector* candidates, 
-	const u32string* prefix
-);
+	Vector* candidates, const u32string* prefix);
 
 #endif

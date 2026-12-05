@@ -23,7 +23,7 @@ struct rust_lexer {
 	uint32_t quote;
 };
 
-static const char* const extensions[] = { ".rs" };
+static const char* const extensions[] = {".rs"};
 static const char comment_fmt[] = "//";
 
 static const struct pair pairs[] = {
@@ -31,156 +31,291 @@ static const struct pair pairs[] = {
 	{'(', ')', 1, 1},
 	{'[', ']', 1, 1},
 	{'"', '"', 0, 1},
-	{'\'', '\'', 0, 1}
-};
+	{'\'', '\'', 0, 1}};
 
 static const char* const keywords[] = {
-	"as", "async", "await",
-	"break", "const", "continue",
-	"crate", "dyn", "else",
-	"enum", "extern", "false",
-	"fn", "for", "if",
-	"impl", "in", "let",
-	"loop", "match", "mod",
-	"move", "pub",
-	"ref", "return", "static", "struct",
-	"super", "trait", "true",
-	"type", "unsafe", "use",
-	"where", "while", "yield",
-	"try"
-};
+	"as",	  "async",	"await",  "break", "const",	 "continue",
+	"crate",  "dyn",	"else",	  "enum",  "extern", "false",
+	"fn",	  "for",	"if",	  "impl",  "in",	 "let",
+	"loop",	  "match",	"mod",	  "move",  "pub",	 "ref",
+	"return", "static", "struct", "super", "trait",	 "true",
+	"type",	  "unsafe", "use",	  "where", "while",	 "yield",
+	"try"};
 
 static const char* const types[] = {
-	"bool", "char", "str",
-	"i8", "i16", "i32",
-	"i64", "i128", "isize",
-	"u8", "u16", "u32",
-	"u64", "u128", "usize",
-	"f32", "f64"
-};
+	"bool",
+	"char",
+	"str",
+	"i8",
+	"i16",
+	"i32",
+	"i64",
+	"i128",
+	"isize",
+	"u8",
+	"u16",
+	"u32",
+	"u64",
+	"u128",
+	"usize",
+	"f32",
+	"f64"};
 
 // common types and traits from std/core/alloc.
 static const char* const library_types[] = {
-	"String", "Vec", "Option",
-	"Result", "Box", "Rc",
-	"Weak", "Arc", "Cell",
-	"RefCell", "OnceCell", "OnceLock",
-	"HashMap", "HashSet", "BTreeMap",
-	"BTreeSet", "BinaryHeap", "VecDeque",
-	"LinkedList", "Cow", "Path",
-	"PathBuf", "OsStr", "OsString",
-	"CString", "CStr", "Duration",
-	"Instant", "SystemTime", "UNIX_EPOCH",
-	"File", "OpenOptions", "BufReader",
-	"BufWriter", "Cursor", "TcpStream",
-	"TcpListener", "UdpSocket", "IpAddr",
-	"Ipv4Addr", "Ipv6Addr", "SocketAddr",
-	"Ordering", "Reverse", "Mutex",
-	"RwLock", "MutexGuard", "RwLockReadGuard",
-	"RwLockWriteGuard", "JoinHandle", "Builder",
-	"Pin", "PhantomData", "Infallible",
-	"NonZeroUsize", "Iterator", "IntoIterator",
-	"DoubleEndedIterator", "ExactSizeIterator", "From",
-	"Into", "TryFrom", "TryInto",
-	"AsRef", "AsMut", "Borrow",
-	"ToOwned", "Clone", "Copy",
-	"Default", "Drop", "Eq",
-	"PartialEq", "Ord", "PartialOrd",
-	"Hash", "Debug", "Display",
-	"Formatter", "Error", "Iterator",
-	"Extend", "FromIterator", "Deref",
-	"DerefMut", "Fn", "FnMut",
-	"FnOnce", "Send", "Sync",
-	"Future", "IntoFuture", "Read",
-	"Write", "Seek", "BufRead",
+	"String",
+	"Vec",
+	"Option",
+	"Result",
+	"Box",
+	"Rc",
+	"Weak",
+	"Arc",
+	"Cell",
+	"RefCell",
+	"OnceCell",
+	"OnceLock",
+	"HashMap",
+	"HashSet",
+	"BTreeMap",
+	"BTreeSet",
+	"BinaryHeap",
+	"VecDeque",
+	"LinkedList",
+	"Cow",
+	"Path",
+	"PathBuf",
+	"OsStr",
+	"OsString",
+	"CString",
+	"CStr",
+	"Duration",
+	"Instant",
+	"SystemTime",
+	"UNIX_EPOCH",
+	"File",
+	"OpenOptions",
+	"BufReader",
+	"BufWriter",
+	"Cursor",
+	"TcpStream",
+	"TcpListener",
+	"UdpSocket",
+	"IpAddr",
+	"Ipv4Addr",
+	"Ipv6Addr",
+	"SocketAddr",
+	"Ordering",
+	"Reverse",
+	"Mutex",
+	"RwLock",
+	"MutexGuard",
+	"RwLockReadGuard",
+	"RwLockWriteGuard",
+	"JoinHandle",
+	"Builder",
+	"Pin",
+	"PhantomData",
+	"Infallible",
+	"NonZeroUsize",
+	"Iterator",
+	"IntoIterator",
+	"DoubleEndedIterator",
+	"ExactSizeIterator",
+	"From",
+	"Into",
+	"TryFrom",
+	"TryInto",
+	"AsRef",
+	"AsMut",
+	"Borrow",
+	"ToOwned",
+	"Clone",
+	"Copy",
+	"Default",
+	"Drop",
+	"Eq",
+	"PartialEq",
+	"Ord",
+	"PartialOrd",
+	"Hash",
+	"Debug",
+	"Display",
+	"Formatter",
+	"Error",
+	"Iterator",
+	"Extend",
+	"FromIterator",
+	"Deref",
+	"DerefMut",
+	"Fn",
+	"FnMut",
+	"FnOnce",
+	"Send",
+	"Sync",
+	"Future",
+	"IntoFuture",
+	"Read",
+	"Write",
+	"Seek",
+	"BufRead",
 };
 
 static const char* const library_functions[] = {
-	"print", "println", "eprint",
-	"eprintln", "format", "format_args",
-	"panic", "todo", "unimplemented",
-	"unreachable", "assert", "assert_eq",
-	"assert_ne", "debug_assert", "debug_assert_eq",
-	"debug_assert_ne", "matches", "vec",
-	"cfg", "include", "include_str",
-	"include_bytes", "concat", "env",
-	"option_env", "stringify", "write",
-	"writeln", "drop", "clone",
-	"clone_from", "default", "to_string",
-	"to_owned", "from", "into",
-	"try_from", "try_into", "as_ref",
-	"as_mut", "borrow", "unwrap",
-	"expect", "unwrap_or", "unwrap_or_else",
-	"map", "map_err", "and_then",
-	"or_else", "is_some", "is_none",
-	"is_ok", "is_err", "iter",
-	"iter_mut", "into_iter", "enumerate",
-	"zip", "filter", "filter_map",
-	"fold", "for_each", "collect",
-	"count", "find", "any",
-	"all", "take", "skip",
-	"push", "pop", "insert",
-	"remove", "contains", "get",
-	"get_mut", "entry", "sort",
-	"sort_by", "reverse", "len",
-	"is_empty", "capacity", "reserve",
-	"read", "read_to_string", "write_all",
-	"flush", "open", "create",
-	"spawn", "join", "lock",
-	"try_lock", "parse", "split",
-	"replace", "trim", "starts_with",
-	"ends_with"
-};
+	"print",
+	"println",
+	"eprint",
+	"eprintln",
+	"format",
+	"format_args",
+	"panic",
+	"todo",
+	"unimplemented",
+	"unreachable",
+	"assert",
+	"assert_eq",
+	"assert_ne",
+	"debug_assert",
+	"debug_assert_eq",
+	"debug_assert_ne",
+	"matches",
+	"vec",
+	"cfg",
+	"include",
+	"include_str",
+	"include_bytes",
+	"concat",
+	"env",
+	"option_env",
+	"stringify",
+	"write",
+	"writeln",
+	"drop",
+	"clone",
+	"clone_from",
+	"default",
+	"to_string",
+	"to_owned",
+	"from",
+	"into",
+	"try_from",
+	"try_into",
+	"as_ref",
+	"as_mut",
+	"borrow",
+	"unwrap",
+	"expect",
+	"unwrap_or",
+	"unwrap_or_else",
+	"map",
+	"map_err",
+	"and_then",
+	"or_else",
+	"is_some",
+	"is_none",
+	"is_ok",
+	"is_err",
+	"iter",
+	"iter_mut",
+	"into_iter",
+	"enumerate",
+	"zip",
+	"filter",
+	"filter_map",
+	"fold",
+	"for_each",
+	"collect",
+	"count",
+	"find",
+	"any",
+	"all",
+	"take",
+	"skip",
+	"push",
+	"pop",
+	"insert",
+	"remove",
+	"contains",
+	"get",
+	"get_mut",
+	"entry",
+	"sort",
+	"sort_by",
+	"reverse",
+	"len",
+	"is_empty",
+	"capacity",
+	"reserve",
+	"read",
+	"read_to_string",
+	"write_all",
+	"flush",
+	"open",
+	"create",
+	"spawn",
+	"join",
+	"lock",
+	"try_lock",
+	"parse",
+	"split",
+	"replace",
+	"trim",
+	"starts_with",
+	"ends_with"};
 
 static const char* const library_constants[] = {
-	"None", "Some", "Ok",
-	"Err", "PI", "E",
-	"INFINITY", "NEG_INFINITY", "NAN",
-	"Ordering", "Less", "Equal",
-	"Greater", "MAX", "MIN",
-	"self", "Self", "mut"
-};
+	"None",
+	"Some",
+	"Ok",
+	"Err",
+	"PI",
+	"E",
+	"INFINITY",
+	"NEG_INFINITY",
+	"NAN",
+	"Ordering",
+	"Less",
+	"Equal",
+	"Greater",
+	"MAX",
+	"MIN",
+	"self",
+	"Self",
+	"mut"};
 
 static const char* const operators[] = {
-	">>=", "<<=", "..=",
-	"...", "->", "=>",
-	"::", "..", "==",
-	"!=", "<=", ">=",
-	"&&", "||", "<<",
-	">>", "+=", "-=",
-	"*=", "/=", "%=", "^=", "&=", "|=",
-	"!", "%", "^",
-	"&", "*", "-",
-	"+", "=", "|",
-	"<", ">", "/",
-	"?", "~",
+	">>=", "<<=", "..=", "...", "->", "=>", "::", "..", "==", "!=",
+	"<=",  ">=",  "&&",	 "||",	"<<", ">>", "+=", "-=", "*=", "/=",
+	"%=",  "^=",  "&=",	 "|=",	"!",  "%",	"^",  "&",	"*",  "-",
+	"+",   "=",	  "|",	 "<",	">",  "/",	"?",  "~",
 };
 
-static int start(uint32_t c) {
-	return c == '_' || (c < 128 && isalpha((unsigned char) c));
+static int start(uint32_t c)
+{
+	return c == '_' || (c < 128 && isalpha((unsigned char)c));
 }
 
-static int cont(uint32_t c) {
-	return c == '_' ||
-		(c < 128 && isalnum((unsigned char) c)) || c >= 128;
+static int cont(uint32_t c)
+{
+	return c == '_' || (c < 128 && isalnum((unsigned char)c)) ||
+		c >= 128;
 }
 
-static int word(uint32_t c) {
+static int word(uint32_t c)
+{
 	return cont(c);
 }
 
-static void emit
-(
+static void emit(
 	struct token* t,
 	size_t* n,
 	size_t cap,
 	enum highlight h,
 	size_t a,
-	size_t b
-)
+	size_t b)
 {
 	if (*n < cap) {
-		t[*n] = (struct token) {h, a, b};
+		t[*n] = (struct token){h, a, b};
 	}
 
 	if (*n < cap) {
@@ -189,18 +324,12 @@ static void emit
 }
 
 // s[a, b) == v
-static int eq
-(
-	const uint32_t* s,
-	size_t a,
-	size_t b,
-	const char* v
-)
+static int eq(const uint32_t* s, size_t a, size_t b, const char* v)
 {
 	size_t i = 0;
 
 	for (; v[i] && a + i < b; ++i) {
-		if (s[a + i] != (unsigned char) v[i]) {
+		if (s[a + i] != (unsigned char)v[i]) {
 			return 0;
 		}
 	}
@@ -208,14 +337,12 @@ static int eq
 	return !v[i] && a + i == b;
 }
 
-static int listed
-(
+static int listed(
 	const uint32_t* s,
 	size_t a,
 	size_t b,
 	const char* const* xs,
-	size_t n
-)
+	size_t n)
 {
 	for (size_t i = 0; i < n; ++i) {
 		if (eq(s, a, b, xs[i])) {
@@ -229,23 +356,21 @@ static int listed
 
 // MAIN FUNCTION
 
-static size_t rust_tokenize
-(
+static size_t rust_tokenize(
 	struct lexer* base,
 	const uint32_t* s,
 	size_t len,
 	struct token* out,
 	size_t cap,
 	enum lex_state in,
-	enum lex_state* state_out
-)
+	enum lex_state* state_out)
 {
-	struct rust_lexer* lx = (struct rust_lexer*) base;
+	struct rust_lexer* lx = (struct rust_lexer*)base;
 	size_t i = 0, n = 0;
-	enum lex_state state=in;
+	enum lex_state state = in;
 
 	if (state == LEX_STATE_BLOCK_COMMENT && !lx->block_depth) {
-		lx->block_depth=1;
+		lx->block_depth = 1;
 	}
 
 	while (i < len) {
@@ -253,31 +378,25 @@ static size_t rust_tokenize
 			size_t a = i;
 
 			while (i < len) {
-				if (i + 1 < len &&
-					s[i] == '/' &&
-					s[i + 1] == '*')
-				{
+				if (i + 1 < len && s[i] == '/' && s[i + 1] == '*') {
 					++lx->block_depth;
-					i+=2;
+					i += 2;
 				}
 
-				else if (i + 1 < len &&
-						 s[i] == '*' &&
-						 s[i+1] == '/')
+				else if (
+					i + 1 < len && s[i] == '*' && s[i + 1] == '/')
 				{
 					i += 2;
 
-					if (--lx->block_depth==0) {
+					if (--lx->block_depth == 0) {
 						state = LEX_STATE_NORMAL;
 						break;
 					}
-
 				}
 
 				else {
 					++i;
 				}
-
 			}
 
 			emit(out, &n, cap, HL_COMMENT, a, i);
@@ -289,13 +408,10 @@ static size_t rust_tokenize
 
 			while (i < len) {
 				if (lx->raw_hashes) {
-					if (s[i] == '"' &&
-						i + lx->raw_hashes < len)
-					{
+					if (s[i] == '"' && i + lx->raw_hashes < len) {
 						size_t j = i + 1, k = 0;
 
-						while(k < lx->raw_hashes &&
-							  s[j + k] == '#')
+						while (k < lx->raw_hashes && s[j + k] == '#')
 						{
 							++k;
 						}
@@ -309,8 +425,7 @@ static size_t rust_tokenize
 								cap,
 								HL_PUNCTUATION,
 								i,
-								j + k
-							);
+								j + k);
 
 							i = j + k;
 							a = i;
@@ -332,12 +447,12 @@ static size_t rust_tokenize
 
 					emit(out, &n, cap, HL_NUMBER, e, i);
 
-					a=i;
+					a = i;
 				}
 
 				else if (s[i] == lx->quote) {
 					emit(out, &n, cap, HL_STRING, a, i);
-					emit(out, &n, cap, HL_PUNCTUATION, i, i+1);
+					emit(out, &n, cap, HL_PUNCTUATION, i, i + 1);
 					++i;
 					a = i;
 					state = LEX_STATE_NORMAL;
@@ -359,7 +474,7 @@ static size_t rust_tokenize
 		if (s[i] == ' ' || s[i] == '\t') {
 			size_t a = i++;
 
-			while(i < len && (s[i] == ' ' || s[i] == '\t')) {
+			while (i < len && (s[i] == ' ' || s[i] == '\t')) {
 				++i;
 			}
 
@@ -376,21 +491,17 @@ static size_t rust_tokenize
 			size_t a = i;
 
 			i += 2;
-			lx->block_depth=1;
+			lx->block_depth = 1;
 			state = LEX_STATE_BLOCK_COMMENT;
 
 			while (i < len && lx->block_depth) {
-				if(i + 1 < len &&
-				   s[i] == '/' &&
-				   s[i + 1] == '*')
-				{
+				if (i + 1 < len && s[i] == '/' && s[i + 1] == '*') {
 					++lx->block_depth;
 					i += 2;
 				}
 
-				else if (i + 1 < len &&
-						 s[i] == '*' &&
-						 s[i + 1] == '/')
+				else if (
+					i + 1 < len && s[i] == '*' && s[i + 1] == '/')
 				{
 					--lx->block_depth;
 					i += 2;
@@ -441,17 +552,10 @@ static size_t rust_tokenize
 		}
 
 		if (s[i] == '"' ||
-		   (s[i] == 'b' && i + 1 < len && s[i + 1] =='"'))
+			(s[i] == 'b' && i + 1 < len && s[i + 1] == '"'))
 		{
 			if (s[i] == 'b') {
-				emit(
-					out,
-					&n,
-					cap,
-					HL_PUNCTUATION,
-					i,
-					i + 1
-				);
+				emit(out, &n, cap, HL_PUNCTUATION, i, i + 1);
 
 				++i;
 			}
@@ -461,19 +565,13 @@ static size_t rust_tokenize
 
 			state = LEX_STATE_STRING;
 
-			emit(
-				out,
-				&n,cap,
-				HL_PUNCTUATION,
-				i,
-				i + 1
-			);
+			emit(out, &n, cap, HL_PUNCTUATION, i, i + 1);
 
 			++i;
 			continue;
 		}
 
-		if (s[i]=='\'') {
+		if (s[i] == '\'') {
 			// lifetime/label if no closing quote
 			// follows a single scalar
 			size_t j = i + 1;
@@ -486,14 +584,7 @@ static size_t rust_tokenize
 				}
 
 				if (j == len || s[j] != '\'') {
-					emit(
-						out,
-						&n,
-						cap,
-						HL_SPECIFIER,
-						i,
-						j
-					);
+					emit(out, &n, cap, HL_SPECIFIER, i, j);
 
 					i = j;
 					continue;
@@ -502,27 +593,13 @@ static size_t rust_tokenize
 
 			size_t a = i++;
 
-			emit(
-				out,
-				&n,
-				cap,
-				HL_PUNCTUATION,
-				a,
-				i
-			);
+			emit(out, &n, cap, HL_PUNCTUATION, a, i);
 
-			while (i < len && s[i] != '\'' && s[i] !='\\') {
+			while (i < len && s[i] != '\'' && s[i] != '\\') {
 				++i;
 			}
 
-			emit(
-				out,
-				&n,
-				cap,
-				HL_CHAR,
-				a + 1,
-				i
-			);
+			emit(out, &n, cap, HL_CHAR, a + 1, i);
 
 			if (i < len && s[i] == '\\') {
 				size_t e = i++;
@@ -531,25 +608,11 @@ static size_t rust_tokenize
 					++i;
 				}
 
-				emit(
-					out,
-					&n,
-					cap,
-					HL_NUMBER,
-					e,
-					i
-				);
+				emit(out, &n, cap, HL_NUMBER, e, i);
 			}
 
 			if (i < len && s[i] == '\'') {
-				emit(
-					out,
-					&n,
-					cap,
-					HL_PUNCTUATION,
-					i,
-					i + 1
-				);
+				emit(out, &n, cap, HL_PUNCTUATION, i, i + 1);
 
 				++i;
 			}
@@ -566,56 +629,44 @@ static size_t rust_tokenize
 
 			enum highlight h = HL_NORMAL;
 
-			if (listed(
-				s,
-				a,
-				i,
-				keywords,
-				ARRAY_SIZE(keywords)))
-			{
-				h = (eq(s, a, i, "true") ||
-					 eq(s, a, i, "false"))
+			if (listed(s, a, i, keywords, ARRAY_SIZE(keywords))) {
+				h = (eq(s, a, i, "true") || eq(s, a, i, "false"))
 					? HL_CONSTANT
 					: HL_KEYWORD;
 			}
 
-			else if (listed(
-					s,
-					a,
-					i,
-					types,
-					ARRAY_SIZE(types)))
-			{
-				h=HL_TYPE;
+			else if (listed(s, a, i, types, ARRAY_SIZE(types))) {
+				h = HL_TYPE;
 			}
 
 			else if (listed(
-					s,
-					a,
-					i,
-					library_constants,
-					ARRAY_SIZE(library_constants)))
+						 s,
+						 a,
+						 i,
+						 library_constants,
+						 ARRAY_SIZE(library_constants)))
 			{
-				h=HL_CONSTANT;
+				h = HL_CONSTANT;
 			}
 
 			else if (listed(
-					s,
-					a,
-					i,
-					library_types,
-					ARRAY_SIZE(library_types)))
+						 s,
+						 a,
+						 i,
+						 library_types,
+						 ARRAY_SIZE(library_types)))
 			{
 				h = HL_LIB_TYPE;
 			}
 
-			else if (i < len && s[i] == '!' &&
-					listed(
-						s,
-						a,
-						i,
-						library_functions,
-						ARRAY_SIZE(library_functions)))
+			else if (
+				i < len && s[i] == '!' &&
+				listed(
+					s,
+					a,
+					i,
+					library_functions,
+					ARRAY_SIZE(library_functions)))
 			{
 				h = HL_LIB_FUNCTION;
 			}
@@ -642,10 +693,8 @@ static size_t rust_tokenize
 		if (s[i] >= '0' && s[i] <= '9') {
 			size_t a = i++;
 
-			while (i < len &&
-				 (cont(s[i]) || s[i] == '.') &&
-				 !(s[i] == '.' && i + 1 < len &&
-				   		s[i + 1] == '.'))
+			while (i < len && (cont(s[i]) || s[i] == '.') &&
+				   !(s[i] == '.' && i + 1 < len && s[i + 1] == '.'))
 			{
 				++i;
 			}
@@ -657,20 +706,16 @@ static size_t rust_tokenize
 
 		int matched = 0;
 
-		for (size_t k = 0;
-			k < ARRAY_SIZE(operators);
-			++k)
-		{
+		for (size_t k = 0; k < ARRAY_SIZE(operators); ++k) {
 			size_t j = 0;
 
-			while (operators[k][j] &&
-				  i + j < len &&
-				  s[i + j] == (unsigned char) operators[k][j])
+			while (operators[k][j] && i + j < len &&
+				   s[i + j] == (unsigned char)operators[k][j])
 			{
 				++j;
 			}
 
-			if(!operators[k][j]) {
+			if (!operators[k][j]) {
 				emit(out, &n, cap, HL_OPERATOR, i, i + j);
 
 				i += j;
@@ -684,16 +729,9 @@ static size_t rust_tokenize
 			continue;
 		}
 
-		if (s[i] == '(' ||
-			s[i] == ')' ||
-			s[i] == '[' ||
-			s[i]==']'	||
-			s[i]=='{'	||
-			s[i]=='}'	||
-			s[i]==','	||
-			s[i]=='.'	||
-			s[i]==';'	||
-			s[i]==':')
+		if (s[i] == '(' || s[i] == ')' || s[i] == '[' ||
+			s[i] == ']' || s[i] == '{' || s[i] == '}' ||
+			s[i] == ',' || s[i] == '.' || s[i] == ';' || s[i] == ':')
 		{
 			emit(out, &n, cap, HL_PUNCTUATION, i, i + 1);
 		}
@@ -712,19 +750,22 @@ static size_t rust_tokenize
 	return n;
 }
 
-static void reset(struct lexer* b) {
-	struct rust_lexer* l= (struct rust_lexer*) b;
+static void reset(struct lexer* b)
+{
+	struct rust_lexer* l = (struct rust_lexer*)b;
 
 	l->block_depth = 0;
 	l->raw_hashes = 0;
 	l->quote = 0;
 }
 
-static void destroy(struct lexer* b) {
+static void destroy(struct lexer* b)
+{
 	free(b);
 }
 
-static struct lexer* create(void) {
+static struct lexer* create(void)
+{
 	struct rust_lexer* l = calloc(1, sizeof(*l));
 
 	if (!l) {
@@ -738,12 +779,7 @@ static struct lexer* create(void) {
 }
 
 static const struct language_rules rules = {
-	pairs,
-	ARRAY_SIZE(pairs),
-	comment_fmt,
-	1,
-	word
-};
+	pairs, ARRAY_SIZE(pairs), comment_fmt, 1, word};
 
 static const struct language_plugin plugin = {
 	"rust",
@@ -752,9 +788,9 @@ static const struct language_plugin plugin = {
 	NULL,
 	0,
 	create,
-	&rules
-};
+	&rules};
 
-const struct language_plugin* plugin_init(void) {
+const struct language_plugin* plugin_init(void)
+{
 	return &plugin;
 }

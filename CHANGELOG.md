@@ -141,3 +141,178 @@ with specified name
 ## 30/11
 
 ### ADDED: finished documentation of editor.* and editor_file.h
+
+
+## 02/12
+
+
+### CHANGE: filename, relative and absolute
+
+`File` now have a filename, and a relative and absolute pathnames. This
+was necessary because the older pathname could be relative or absolute, which might lead to inconsistences when checking whether a file is already open
+
+### CHANGE: actions API
+
+The function signatures in action.h have changed
+
+
+### BUGFIX: editor_close_file
+
+The logic within the close functions did not respect prototypes
+
+
+### BUGFIX/CHANGE: readonly change
+
+Now the file's readonly status can change in response to an asynchronous event
+
+
+
+## 03/12
+
+### BUGFIX/CHANGE: editor_operation_*
+
+The selection update for some editor_operation_* functions was inconsistent. Now the selection is not updated anymore, but recreated
+
+### BUGFIX: empty lines during retokenization
+
+- Empty lines appear again :D . This time, the issue occured when unindenting a selection that contained an empty line. Upon encountering an empty line, file_unindent_a_line would return immediately without making the line as dirty, if this empty line were not the last one
+in the selection, the lines following it would not have their tokens updated.
+
+- line_tokenize now discards tokens when an empty line is encountered
+
+
+### BUGFIX: pty create by `terminal`
+
+The terminal created by the command now behaves like a real terminal. The old one wasn't created taking important things into consideration or performing proper checks throughout its lifespan.
+
+
+## 04/12
+
+### BUGFIX: Vector slice and remove
+
+- Corrected the behavior of `vector_slice` for empty ranges and copied elements.
+- Corrected `vector_remove` so removing an element preserves the remaining
+  elements and transfers or destroys the removed value according to `out`.
+
+### BUGFIX: allocation and external command failures
+
+- Clipboard reads now preserve the original buffer when `realloc` fails and
+  return an empty string when reading cannot allocate a buffer.
+- Config plugin values use a checked allocation instead of copying into a
+  fixed-size buffer.
+- Unicode string allocation failures are handled, and invalid UTF-8 no longer
+  leaks a partially built string.
+- External command execution now handles `popen` failure without passing a null
+  stream to `fgets` or `pclose`.
+- Initialized cursor movement values used by comment and delimiter handling.
+
+### ADDED: static analysis targets
+
+Added Makefile targets for GCC `-fanalyzer`, Clang `scan-build`, and Cppcheck.
+
+### CHANGE: remove unused linewise metadata
+
+Removed `linewise` from `Selection` and `Clipboard`; the editor did not set
+linewise selections or use clipboard linewise metadata when pasting.
+
+### DOCS: Vector copy and pointer behavior
+
+Documented that `vector_push` copies element bytes only: pointers inside an
+element remain aliases, and a source pointer into the vector can be invalidated
+if the push reallocates it.
+
+
+## 05/12
+
+### BUGFIX: safe file saving
+
+`file_save` no longer truncates the destination before the new contents are
+complete. It writes the file to a temporary in the same directory, syncs it,
+and atomically renames it over the destination, so a conversion, write, fsync
+or close failure leaves the original file intact.
+
+- Existing permissions and ownership are preserved (ownership best-effort);
+  new files keep the mode `open(..., 0644)` would produce under the current
+  umask.
+- Extended attributes are copied to the temporary best-effort, without ever
+  failing the save. On Linux this includes POSIX ACLs and security labels that
+  are stored as xattrs. On FreeBSD, user and system extended attributes are
+  copied, but POSIX ACLs are not, since they are not exposed as extended
+  attributes there. The FreeBSD `USER` namespace copy is covered by a test and
+  was validated on FreeBSD 15.1; the `SYSTEM` namespace is copied best-effort
+  but was not exercised. Other platforms do not copy extended attributes.
+- Non-regular targets (devices, FIFOs), permission failures while creating or
+  renaming the temporary, filesystems that reject permission changes, and a
+  target too long for the temporary name fall back to the legacy in-place
+  write. Filesystems that do not support `fsync` skip it instead of failing
+  the save.
+- The temporary is removed on every failure path, so an aborted save leaves no
+  `.nytor-` files behind.
+- Hard links are intentionally broken by the atomic rename.
+- Atomic saving requires write permission on the parent directory; the
+  fallback covers the cases where it is missing.
+
+### BUGFIX: self-triggered moved-into events
+
+The editor watches its files and the atomic save produces a moved-into
+notification for the destination. `handle_file_moved_into` now compares the
+current metadata with the metadata stored after the save, so the editor no
+longer reports its own save as an external modification.
+
+On FreeBSD, the file-level kqueue watcher is rebound to the new inode after a
+successful save, keeping permission-change notifications working. This was
+validated on FreeBSD 15.1 by a dedicated test that checks the rebound watcher
+still receives `NOTE_ATTRIB` after the rename.
+
+### TESTS: file saving
+
+Added coverage for permission preservation, extended-attribute preservation,
+new-file mode under umask, saving through symlinks, hard-link behavior, a write
+failure that must leave the original file intact without temporary leftovers,
+directory targets, the read-only-directory fallback, a target longer than the
+temporary-name budget, and the self-save moved-into detection. On FreeBSD, a
+dedicated test verifies that the kqueue file watcher is rebound after the
+rename and still reports permission changes.
+
+### BUGFIX: zero-length line-edit buffers
+
+The line editing helpers `file_merge_lines`, `file_indent_a_line`,
+`file_unindent_a_line`, `delete_within_line`, `delete_multiline` and
+`file_copy_selection` now allocate only when the resulting text is non-empty
+and pass a null pointer to `u32string_replace_text_raw` only for an empty
+result. This makes the zero-length invariant explicit and clears the GCC
+analyzer warnings about zero-sized allocations and null arguments.
+
+`file_unindent_a_line` and `delete_within_line` now also validate the allocation
+size with `checked_u32_allocation_size`, matching the other line operations, so
+an overflowing size is rejected instead of wrapping.
+
+Added regression coverage for unindenting and indenting a line to empty,
+merging empty lines, deleting all characters of a line, joining empty lines,
+and copying an empty selection.
+
+### BUGFIX: static analyzer findings in `file.c`
+
+`read_file` now guards the final `realloc` with a `codepoint_count > 0` check.
+Empty files already return before allocating, but `realloc(ptr, 0)` may free the
+original block and return `NULL`; the explicit guard documents the invariant
+and prevents a future empty path from leaving a dangling pointer.
+
+Two dead stores in `file_save_atomic` were removed: the unused initial value of
+`operation` and the `temp_ready = 0` assignment on the successful return path.
+The temporary file is still unlinked on every failure path.
+
+With these changes `gcc -fanalyzer` and `scan-build` report no findings in
+`src/file/file.c`. The zero-length edits and empty-file path are covered by the
+test suite on Linux and FreeBSD, including sanitizer builds.
+
+### BUGFIX: newline insertion bounds
+
+`file_insert_newline` now validates its arguments before calculating
+`line_size - pos.x`. A line index outside the file, a column past the end of the
+line, or a null `file` returns an error instead of reading an invalid line or
+underflowing the tail size. The head and tail allocation sizes are checked for
+overflow, and the contract is documented in `include/file/file.h`.
+
+Added `test_file_newline_bounds`, covering an out-of-range line, an
+out-of-range column, a null file, and valid insertion at the end of a line.

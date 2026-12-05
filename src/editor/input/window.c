@@ -3,19 +3,13 @@
 #include "editor/input/window.h"
 #include "window/action.h"
 
-static int window_handle_normal_input
-(
-	Editor* editor, 
-	struct normal_key key
-);
+static int
+window_handle_normal_input(Editor* editor, struct normal_key key);
 
-static int window_handle_mouse_input(Editor* editor, struct mouse_event mouse);
+static int
+window_handle_mouse_input(Editor* editor, struct mouse_event mouse);
 
-int editor_handle_window_input
-(
-	Editor* editor, 
-	struct event event
-) 
+int editor_handle_window_input(Editor* editor, struct event event)
 {
 	int ret = 1;
 
@@ -34,12 +28,10 @@ int editor_handle_window_input
 
 	if (editor->has_window && editor->window.content.size > 0) {
 		const u32string* line = vector_get_const(
-			&editor->window.content,
-			editor->window.cursor.pos.y
-		);
+			&editor->window.content, editor->window.cursor.pos.y);
 
 		cursor_clamp(
-			&editor->window.cursor, 
+			&editor->window.cursor,
 			u32string_size(line),
 			editor->window.content.size);
 	}
@@ -47,16 +39,14 @@ int editor_handle_window_input
 	return ret;
 }
 
-static int window_handle_normal_input
-(
-	Editor* editor, 
-	struct normal_key key
-) 
+static int
+window_handle_normal_input(Editor* editor, struct normal_key key)
 {
 	uint32_t content = key.content;
 	uint32_t modifiers = key.modifiers;
 
-	if (normal_key_equal(&key, &editor->config.keybinds[ACTION_QUIT])) {
+	if (normal_key_equal(&key, &editor->config.keybinds[ACTION_QUIT]))
+	{
 		window_close(&editor->window);
 		editor->has_window = 0;
 	}
@@ -81,45 +71,52 @@ static int window_handle_normal_input
 		window_move_cursor_down(&editor->window);
 	}
 
-	else if (normal_key_equal(&key, &editor->config.keybinds[ACTION_MOVE_START_LINE])) {
+	else if (normal_key_equal(
+				 &key,
+				 &editor->config.keybinds[ACTION_MOVE_START_LINE]))
+	{
 		window_move_cursor_start_line(&editor->window);
 	}
 
-	else if (normal_key_equal(&key, &editor->config.keybinds[ACTION_MOVE_END_LINE])) {
+	else if (normal_key_equal(
+				 &key,
+				 &editor->config.keybinds[ACTION_MOVE_END_LINE]))
+	{
 		window_move_cursor_end_line(&editor->window);
 	}
 
-	else if (normal_key_equal(&key, &editor->config.keybinds[ACTION_SCROLL_RIGHT])) {
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_SCROLL_RIGHT]))
+	{
 		window_scroll_right(
-			&editor->window, 
-			editor->config.cursor_follow_scroll
-		);
+			&editor->window, editor->config.cursor_follow_scroll);
 	}
 
-	else if (normal_key_equal(&key, &editor->config.keybinds[ACTION_SCROLL_LEFT])) {
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_SCROLL_LEFT]))
+	{
 		window_scroll_left(
-			&editor->window, 
-			editor->config.cursor_follow_scroll
-		);
+			&editor->window, editor->config.cursor_follow_scroll);
 	}
 
-	else if (normal_key_equal(&key, &editor->config.keybinds[ACTION_SCROLL_UP])) {
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_SCROLL_UP]))
+	{
 		window_scroll_up(
-			&editor->window, 
-			editor->config.cursor_follow_scroll
-		);
+			&editor->window, editor->config.cursor_follow_scroll);
 	}
 
-	else if (normal_key_equal(&key, &editor->config.keybinds[ACTION_SCROLL_DOWN])) {
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_SCROLL_DOWN]))
+	{
 		window_scroll_down(
-			&editor->window, 
-			editor->config.cursor_follow_scroll
-		);
+			&editor->window, editor->config.cursor_follow_scroll);
 	}
 
-	else if ((content == U'\n' || content == U'\r' || content == U' ' ||
-			content == U'\t') && 
-		modifiers == 0) 
+	else if (
+		(content == U'\n' || content == U'\r' || content == U' ' ||
+		 content == U'\t') &&
+		modifiers == 0)
 	{
 		WindowResult result = (editor->window.on_select)
 			? editor->window.on_select(editor)
@@ -141,15 +138,14 @@ static int window_handle_normal_input
 	return 1;
 }
 
-static void window_mouse_move_cursor
-(
+static void window_mouse_move_cursor(
 	// Editor* editor,
 	Window* w,
-	struct mouse_event mouse
-)
+	struct mouse_event mouse)
 {
 	if (mouse.x < 0 || mouse.y < 1 || w->content.size == 0 ||
-		window_width(w) == 0 || window_height(w) == 0) {
+		window_width(w) == 0 || window_height(w) == 0)
+	{
 		return;
 	}
 
@@ -161,9 +157,8 @@ static void window_mouse_move_cursor
 		mouse.y--;
 	}
 
-	if ((size_t) mouse.x <= w->pos.x ||
-		(size_t) mouse.y < w->pos.y ||
-		(size_t) mouse.x >= w->pos.x + 1 + window_width(w))
+	if ((size_t)mouse.x <= w->pos.x || (size_t)mouse.y < w->pos.y ||
+		(size_t)mouse.x >= w->pos.x + 1 + window_width(w))
 	{
 		return;
 	}
@@ -187,7 +182,7 @@ static void window_mouse_move_cursor
 
 
 	/// ↑  click = up
-	if ((size_t) mouse.y == w->pos.y) {
+	if ((size_t)mouse.y == w->pos.y) {
 		size_t height = window_height(w);
 
 		if (w->view.row_offset == 0) {
@@ -210,7 +205,7 @@ static void window_mouse_move_cursor
 	}
 
 	/// ↓ click = down
-	if ((size_t) mouse.y == w->pos.y + 1 + window_height(w)) {
+	if ((size_t)mouse.y == w->pos.y + 1 + window_height(w)) {
 		size_t lines = w->content.size;
 		size_t height = window_height(w);
 
@@ -236,7 +231,7 @@ static void window_mouse_move_cursor
 	}
 
 	size_t text_x = mouse.x;
-	size_t text_y = (size_t) mouse.y;
+	size_t text_y = (size_t)mouse.y;
 
 	size_t file_x = w->view.col_offset + text_x - (w->pos.x + 1);
 	size_t file_y = w->view.row_offset + text_y - (w->pos.y + 1);
@@ -254,45 +249,38 @@ static void window_mouse_move_cursor
 
 	// log_write(&editor->log, "y: %zu", file_y);
 
-	const u32string* text = vector_get_const(
-		&w->content,
-		file_y
-	);
+	const u32string* text = vector_get_const(&w->content, file_y);
 
 	size_t line_size = u32string_size(text);
 
-	size_t screen_line_size = file_to_screen_x(
-		text,
-		line_size,
-		w->tab_size
-	);
+	size_t screen_line_size =
+		file_to_screen_x(text, line_size, w->tab_size);
 
 	if (file_x > screen_line_size) {
 		file_x = screen_line_size;
 	}
 
-	w->cursor.pos.x = screen_to_file_x(
-		text,
-		file_x,
-		w->tab_size);
+	w->cursor.pos.x = screen_to_file_x(text, file_x, w->tab_size);
 
 	// log_write(&editor->log, "x: %zu", w->cursor.pos.x);
 
 	window_cursor_update(w);
 }
 
-static int window_handle_mouse_input(Editor* editor, struct mouse_event mouse) {
+static int
+window_handle_mouse_input(Editor* editor, struct mouse_event mouse)
+{
 	int button = mouse.button;
 	int pressed = mouse.pressed;
 
 	if (button == MOUSE_SCROLL_UP) {
-		window_scroll_up(&editor->window, 
-			editor->config.cursor_follow_scroll);
+		window_scroll_up(
+			&editor->window, editor->config.cursor_follow_scroll);
 	}
 
 	else if (button == MOUSE_SCROLL_DOWN) {
-		window_scroll_down(&editor->window, 
-			editor->config.cursor_follow_scroll);
+		window_scroll_down(
+			&editor->window, editor->config.cursor_follow_scroll);
 	}
 
 	else if (button == MOUSE_BUTTON_LEFT && pressed) {
@@ -314,7 +302,7 @@ static int window_handle_mouse_input(Editor* editor, struct mouse_event mouse) {
 				editor->has_window = 0;
 
 				return 0;
-			}	
+			}
 		}
 	}
 

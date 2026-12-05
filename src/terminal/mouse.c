@@ -7,7 +7,8 @@
 
 static volatile sig_atomic_t mouse_enabled = 0;
 
-void mouse_on() {
+void mouse_on(void)
+{
 	if (mouse_enabled || !terminal_supports_xterm_extensions()) {
 		return;
 	}
@@ -19,7 +20,8 @@ void mouse_on() {
 	mouse_enabled = 1;
 }
 
-void mouse_off() {
+void mouse_off(void)
+{
 	if (!mouse_enabled) {
 		return;
 	}
@@ -32,7 +34,8 @@ void mouse_off() {
 }
 
 
-void mouse_get_event() {
+void mouse_get_event(void)
+{
 	char c;
 
 	if (read(STDIN_FILENO, &c, 1) != 1) {

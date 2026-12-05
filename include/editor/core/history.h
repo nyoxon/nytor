@@ -33,10 +33,7 @@ typedef struct {
 	u32string new_text;
 } ReplaceData;
 
-typedef enum {
-	LINEMOVE_UP,
-	LINEMOVE_DOWN
-} MoveDirection;
+typedef enum { LINEMOVE_UP, LINEMOVE_DOWN } MoveDirection;
 
 typedef struct {
 	Position start;
@@ -86,65 +83,59 @@ typedef struct {
 
 
 // all functions that use 'text' take ownership of the value
-Operation operation_create_insert
-(
-	Position start, Position end,
-	Position cursor_before, Position cursor_insert,
-	u32string text
-);
+Operation operation_create_insert(
+	Position start,
+	Position end,
+	Position cursor_before,
+	Position cursor_insert,
+	u32string text);
 
-Operation operation_create_delete
-(
-	Position start, Position end,
-	Position cursor_remove, Position cursor_insert,
-	u32string text
-);
+Operation operation_create_delete(
+	Position start,
+	Position end,
+	Position cursor_remove,
+	Position cursor_insert,
+	u32string text);
 
-Operation operation_create_indent
-(
-	Position start, Position end,
-	Position cursor_remove, Position cursor_insert
-);
+Operation operation_create_indent(
+	Position start,
+	Position end,
+	Position cursor_remove,
+	Position cursor_insert);
 
-Operation operation_create_unindent
-(
-	Position start, Position end,
-	Position cursor_remove, Position cursor_insert
-);
+Operation operation_create_unindent(
+	Position start,
+	Position end,
+	Position cursor_remove,
+	Position cursor_insert);
 
-Operation operation_create_comment
-(
-	Position start, Position end,
-	Position cursor_remove, Position cursor_insert
-);
+Operation operation_create_comment(
+	Position start,
+	Position end,
+	Position cursor_remove,
+	Position cursor_insert);
 
-Operation operation_create_replace
-(
-	Position cursor_remove, Position cursor_insert,
-	u32string old_text, u32string new_text,
-	Vector replacements
-);
+Operation operation_create_replace(
+	Position cursor_remove,
+	Position cursor_insert,
+	u32string old_text,
+	u32string new_text,
+	Vector replacements);
 
 Operation operation_create_linemove(
-	Position start, Position end,
-	Position cursor_remove, Position cursor_insert,
-	MoveDirection direction
-);
+	Position start,
+	Position end,
+	Position cursor_remove,
+	Position cursor_insert,
+	MoveDirection direction);
 
 Operation operation_inverse(const Operation* op);
 
-int belongs_to_language
-(
-	uint32_t c,
-	const struct language_rules* rules
-);
+int belongs_to_language(
+	uint32_t c, const struct language_rules* rules);
 
-int operation_can_merge
-(
-	const Operation* a, 
-	const Operation* b,
-	IsWordChar is_word_char
-);
+int operation_can_merge(
+	const Operation* a, const Operation* b, IsWordChar is_word_char);
 
 void operation_merge(Operation* a, Operation* b);
 

@@ -7,115 +7,89 @@
 #include "editor/core/config.h"
 #include "util/files.h"
 
-void vector_char_array_destroy(void* ptr) {
-	char** name = (char**) ptr;
+void vector_char_array_destroy(void* ptr)
+{
+	char** name = (char**)ptr;
 	free(*name);
 }
 
-static void set_background_color(struct config* config, struct color color) {
+static void
+set_background_color(struct config* config, struct color color)
+{
 	for (size_t i = 0; i < HL_COUNT; i++) {
 		struct color* bg = &config->theme[i].bg;
 
-		if (color_equal(*bg, ANSI_COLOR_DEFAULT))
-		{
+		if (color_equal(*bg, ANSI_COLOR_DEFAULT)) {
 			*bg = color;
 		}
 	}
 
 	struct color* bg = &config->ui.window_color.border.bg;
 
-	if (color_equal(*bg, ANSI_COLOR_DEFAULT))
-	{
+	if (color_equal(*bg, ANSI_COLOR_DEFAULT)) {
 		*bg = color;
 	}
 
 	bg = &config->ui.window_color.text.bg;
 
-	if (color_equal(*bg, ANSI_COLOR_DEFAULT))
-	{
+	if (color_equal(*bg, ANSI_COLOR_DEFAULT)) {
 		*bg = color;
 	}
 
 	bg = &config->ui.window_color.current_line.bg;
 
-	if (color_equal(*bg, ANSI_COLOR_DEFAULT))
-	{
+	if (color_equal(*bg, ANSI_COLOR_DEFAULT)) {
 		*bg = color;
-	}	
+	}
 
 	bg = &config->ui.selection.bg;
 
-	if (color_equal(*bg, ANSI_COLOR_DEFAULT))
-	{
+	if (color_equal(*bg, ANSI_COLOR_DEFAULT)) {
 		*bg = color;
 	}
 
 	bg = &config->ui.line_number.bg;
 
-	if (color_equal(*bg, ANSI_COLOR_DEFAULT))
-	{
+	if (color_equal(*bg, ANSI_COLOR_DEFAULT)) {
 		*bg = color;
 	}
 
 	bg = &config->ui.line_number_current.bg;
 
-	if (color_equal(*bg, ANSI_COLOR_DEFAULT))
-	{
+	if (color_equal(*bg, ANSI_COLOR_DEFAULT)) {
 		*bg = color;
-	}			
+	}
 }
 
-static void config_ui_default(struct config* config) {
-	config->ui.normal = (struct style) {
-		color_ansi(DEFAULT),
-		color_ansi(DEFAULT),
-		0
-	};
+static void config_ui_default(struct config* config)
+{
+	config->ui.normal =
+		(struct style){color_ansi(DEFAULT), color_ansi(DEFAULT), 0};
 
-	config->ui.selection = (struct style) {
-		color_ansi(BLUE),
-		color_ansi(BRIGHT_BLUE),
-		0
-	};
+	config->ui.selection =
+		(struct style){color_ansi(BLUE), color_ansi(BRIGHT_BLUE), 0};
 
-	config->ui.line_number = (struct style) {
-		color_ansi(BLUE),
-		color_ansi(DEFAULT),
-		0
-	};
+	config->ui.line_number =
+		(struct style){color_ansi(BLUE), color_ansi(DEFAULT), 0};
 
-	config->ui.line_number_current = (struct style) {
-		color_ansi(GREEN),
-		color_ansi(BRIGHT_BLUE),
-		0
-	};
+	config->ui.line_number_current =
+		(struct style){color_ansi(GREEN), color_ansi(BRIGHT_BLUE), 0};
 
-	config->ui.status_bar = (struct style) {
-		color_ansi(BLACK),
-		color_ansi(RED),
-		0
-	};
+	config->ui.status_bar =
+		(struct style){color_ansi(BLACK), color_ansi(RED), 0};
 
-	config->ui.window_color.border = (struct style) {
-		color_ansi(BLUE),
-		color_ansi(DEFAULT),
-		0
-	};
+	config->ui.window_color.border =
+		(struct style){color_ansi(BLUE), color_ansi(DEFAULT), 0};
 
-	config->ui.window_color.text = (struct style) {
-		color_ansi(RED),
-		color_ansi(DEFAULT),
-		0
-	};
+	config->ui.window_color.text =
+		(struct style){color_ansi(RED), color_ansi(DEFAULT), 0};
 
-	config->ui.window_color.current_line = (struct style) {
-		color_ansi(YELLOW),
-		color_ansi(BLUE),
-		0
-	};
+	config->ui.window_color.current_line =
+		(struct style){color_ansi(YELLOW), color_ansi(BLUE), 0};
 }
 
-static void config_theme_default(struct config* config) {
+static void config_theme_default(struct config* config)
+{
 	config->theme[HL_NONE] = STYLE_DEFAULT;
 	config->theme[HL_NORMAL] = STYLE_DEFAULT;
 	config->theme[HL_WHITESPACE] = STYLE_DEFAULT;
@@ -135,187 +109,147 @@ static void config_theme_default(struct config* config) {
 	config->theme[HL_LIB_FUNCTION] = STYLE_DEFAULT;
 	config->theme[HL_SPECIFIER] = STYLE_DEFAULT;
 	config->theme[HL_POSIX] = STYLE_DEFAULT;
-	config->theme[HL_METHOD_OR_ATTRIB] = STYLE_DEFAULT;	
+	config->theme[HL_METHOD_OR_ATTRIB] = STYLE_DEFAULT;
 }
 
-static void config_keybinds_default(struct config* config) {
-	config->keybinds[ACTION_SAVE] = (struct normal_key) {
-		's', KEY_MOD_CTRL
-	};
+static void config_keybinds_default(struct config* config)
+{
+	config->keybinds[ACTION_SAVE] =
+		(struct normal_key){'s', KEY_MOD_CTRL};
 
-	config->keybinds[ACTION_FIND] = (struct normal_key) {
-		'f', KEY_MOD_CTRL
-	};
+	config->keybinds[ACTION_FIND] =
+		(struct normal_key){'f', KEY_MOD_CTRL};
 
-	config->keybinds[ACTION_GOTO] = (struct normal_key) {
-		'g', KEY_MOD_CTRL
-	};
+	config->keybinds[ACTION_GOTO] =
+		(struct normal_key){'g', KEY_MOD_CTRL};
 
-	config->keybinds[ACTION_QUIT] = (struct normal_key) {
-		'q', KEY_MOD_CTRL
-	};
+	config->keybinds[ACTION_QUIT] =
+		(struct normal_key){'q', KEY_MOD_CTRL};
 
-	config->keybinds[ACTION_SHOW_TABS] = (struct normal_key) {
-		't', KEY_MOD_ALT
-	};
+	config->keybinds[ACTION_SHOW_TABS] =
+		(struct normal_key){'t', KEY_MOD_ALT};
 
-	config->keybinds[ACTION_MOVE_START_LINE] = (struct normal_key) {
-		'd', KEY_MOD_ALT
-	};
+	config->keybinds[ACTION_MOVE_START_LINE] =
+		(struct normal_key){'d', KEY_MOD_ALT};
 
-	config->keybinds[ACTION_MOVE_END_LINE] = (struct normal_key) {
-		'd', KEY_MOD_CTRL
-	};
+	config->keybinds[ACTION_MOVE_END_LINE] =
+		(struct normal_key){'d', KEY_MOD_CTRL};
 
-	config->keybinds[ACTION_SELECT_LINE] = (struct normal_key) {
-		'l', KEY_MOD_CTRL
-	};
+	config->keybinds[ACTION_SELECT_LINE] =
+		(struct normal_key){'l', KEY_MOD_CTRL};
 
-	config->keybinds[ACTION_SELECT_ALL] = (struct normal_key) {
-		'a', KEY_MOD_CTRL
-	};
+	config->keybinds[ACTION_SELECT_ALL] =
+		(struct normal_key){'a', KEY_MOD_CTRL};
 
-	config->keybinds[ACTION_SELECTION] = (struct normal_key) {
-		'\0', KEY_MOD_CTRL
-	};
+	config->keybinds[ACTION_SELECTION] =
+		(struct normal_key){'\0', KEY_MOD_CTRL};
 
-	config->keybinds[ACTION_COPY] = (struct normal_key) {
-		'c', KEY_MOD_CTRL
-	};
+	config->keybinds[ACTION_COPY] =
+		(struct normal_key){'c', KEY_MOD_CTRL};
 
-	config->keybinds[ACTION_PASTE] = (struct normal_key) {
-		'v', KEY_MOD_CTRL
-	};
+	config->keybinds[ACTION_PASTE] =
+		(struct normal_key){'v', KEY_MOD_CTRL};
 
-	config->keybinds[ACTION_DEL_FROM_CURSOR_LEFT] = (struct normal_key) {
-		'u', KEY_MOD_CTRL
-	};
+	config->keybinds[ACTION_DEL_FROM_CURSOR_LEFT] =
+		(struct normal_key){'u', KEY_MOD_CTRL};
 
-	config->keybinds[ACTION_DEL_FROM_CURSOR_RIGHT] = (struct normal_key) {
-		'u', KEY_MOD_ALT
-	};
+	config->keybinds[ACTION_DEL_FROM_CURSOR_RIGHT] =
+		(struct normal_key){'u', KEY_MOD_ALT};
 
-	config->keybinds[ACTION_INDENT] = (struct normal_key) {
-		'p', KEY_MOD_CTRL
-	};
+	config->keybinds[ACTION_INDENT] =
+		(struct normal_key){'p', KEY_MOD_CTRL};
 
-	config->keybinds[ACTION_UNINDENT] = (struct normal_key) {
-		'o', KEY_MOD_CTRL
-	};
+	config->keybinds[ACTION_UNINDENT] =
+		(struct normal_key){'o', KEY_MOD_CTRL};
 
-	config->keybinds[ACTION_COMMENT] = (struct normal_key) {
-		'k', KEY_MOD_CTRL
-	};
+	config->keybinds[ACTION_COMMENT] =
+		(struct normal_key){'k', KEY_MOD_CTRL};
 
-	config->keybinds[ACTION_SCROLL_UP] = (struct normal_key) {
-		ARROW_UP, KEY_MOD_CTRL
-	};
+	config->keybinds[ACTION_SCROLL_UP] =
+		(struct normal_key){ARROW_UP, KEY_MOD_CTRL};
 
-	config->keybinds[ACTION_SCROLL_DOWN] = (struct normal_key) {
-		ARROW_DOWN, KEY_MOD_CTRL
-	};
+	config->keybinds[ACTION_SCROLL_DOWN] =
+		(struct normal_key){ARROW_DOWN, KEY_MOD_CTRL};
 
-	config->keybinds[ACTION_SCROLL_RIGHT] = (struct normal_key) {
-		ARROW_RIGHT, KEY_MOD_CTRL
-	};
+	config->keybinds[ACTION_SCROLL_RIGHT] =
+		(struct normal_key){ARROW_RIGHT, KEY_MOD_CTRL};
 
-	config->keybinds[ACTION_SCROLL_LEFT] = (struct normal_key) {
-		ARROW_LEFT, KEY_MOD_CTRL
-	};
+	config->keybinds[ACTION_SCROLL_LEFT] =
+		(struct normal_key){ARROW_LEFT, KEY_MOD_CTRL};
 
-	config->keybinds[ACTION_SCROLL_TERMINAL_UP] = (struct normal_key) {
-		ARROW_UP, KEY_MOD_ALT
-	};
+	config->keybinds[ACTION_SCROLL_TERMINAL_UP] =
+		(struct normal_key){ARROW_UP, KEY_MOD_ALT};
 
-	config->keybinds[ACTION_SCROLL_TERMINAL_DOWN] = (struct normal_key) {
-		ARROW_DOWN, KEY_MOD_ALT
-	};
+	config->keybinds[ACTION_SCROLL_TERMINAL_DOWN] =
+		(struct normal_key){ARROW_DOWN, KEY_MOD_ALT};
 
-	config->keybinds[ACTION_SELECTION_MOVE_UP] = (struct normal_key) {
-		ARROW_UP, KEY_MOD_CTRL_SHIFT
-	};
+	config->keybinds[ACTION_SELECTION_MOVE_UP] =
+		(struct normal_key){ARROW_UP, KEY_MOD_CTRL_SHIFT};
 
-	config->keybinds[ACTION_SELECTION_MOVE_DOWN] = (struct normal_key) {
-		ARROW_DOWN, KEY_MOD_CTRL_SHIFT
-	};
+	config->keybinds[ACTION_SELECTION_MOVE_DOWN] =
+		(struct normal_key){ARROW_DOWN, KEY_MOD_CTRL_SHIFT};
 
-	config->keybinds[ACTION_MOVE_WORD_RIGHT] = (struct normal_key) {
-		ARROW_RIGHT, KEY_MOD_CTRL_SHIFT
-	};
+	config->keybinds[ACTION_MOVE_WORD_RIGHT] =
+		(struct normal_key){ARROW_RIGHT, KEY_MOD_CTRL_SHIFT};
 
-	config->keybinds[ACTION_MOVE_WORD_LEFT] = (struct normal_key) {
-		ARROW_LEFT, KEY_MOD_CTRL_SHIFT
-	};
+	config->keybinds[ACTION_MOVE_WORD_LEFT] =
+		(struct normal_key){ARROW_LEFT, KEY_MOD_CTRL_SHIFT};
 
-	config->keybinds[ACTION_MOVE_FULLWORD_RIGHT] = (struct normal_key) {
-		ARROW_RIGHT, KEY_MOD_CTRL_ALT
-	};
+	config->keybinds[ACTION_MOVE_FULLWORD_RIGHT] =
+		(struct normal_key){ARROW_RIGHT, KEY_MOD_CTRL_ALT};
 
-	config->keybinds[ACTION_MOVE_FULLWORD_LEFT] = (struct normal_key) {
-		ARROW_LEFT, KEY_MOD_CTRL_ALT
-	};
+	config->keybinds[ACTION_MOVE_FULLWORD_LEFT] =
+		(struct normal_key){ARROW_LEFT, KEY_MOD_CTRL_ALT};
 
-	config->keybinds[ACTION_MATCH] = (struct normal_key) {
-		'r', KEY_MOD_CTRL
-	};
+	config->keybinds[ACTION_MATCH] =
+		(struct normal_key){'r', KEY_MOD_CTRL};
 
-	config->keybinds[ACTION_SUSPEND] = (struct normal_key) {
-		'b', KEY_MOD_ALT
-	};
+	config->keybinds[ACTION_SUSPEND] =
+		(struct normal_key){'b', KEY_MOD_ALT};
 
-	config->keybinds[ACTION_REPLACE] = (struct normal_key) {
-		'x', KEY_MOD_CTRL
-	};
+	config->keybinds[ACTION_REPLACE] =
+		(struct normal_key){'x', KEY_MOD_CTRL};
 
-	config->keybinds[ACTION_UNDO] = (struct normal_key) {
-		'z', KEY_MOD_CTRL
-	};
+	config->keybinds[ACTION_UNDO] =
+		(struct normal_key){'z', KEY_MOD_CTRL};
 
-	config->keybinds[ACTION_REDO] = (struct normal_key) {
-		'y', KEY_MOD_CTRL
-	};
+	config->keybinds[ACTION_REDO] =
+		(struct normal_key){'y', KEY_MOD_CTRL};
 
-	config->keybinds[ACTION_NEXT_FILE] = (struct normal_key) {
-		ARROW_RIGHT, KEY_MOD_ALT
-	};
+	config->keybinds[ACTION_NEXT_FILE] =
+		(struct normal_key){ARROW_RIGHT, KEY_MOD_ALT};
 
-	config->keybinds[ACTION_PREV_FILE] = (struct normal_key) {
-		ARROW_LEFT, KEY_MOD_ALT
-	};
+	config->keybinds[ACTION_PREV_FILE] =
+		(struct normal_key){ARROW_LEFT, KEY_MOD_ALT};
 
-	config->keybinds[ACTION_NEW_FILE] = (struct normal_key) {
-		't', KEY_MOD_CTRL
-	};
+	config->keybinds[ACTION_NEW_FILE] =
+		(struct normal_key){'t', KEY_MOD_CTRL};
 
-	config->keybinds[ACTION_CLOSE_FILE] = (struct normal_key) {
-		'w', KEY_MOD_CTRL
-	};
+	config->keybinds[ACTION_CLOSE_FILE] =
+		(struct normal_key){'w', KEY_MOD_CTRL};
 
-	config->keybinds[ACTION_OPEN_CMD] = (struct normal_key) {
-		'n', KEY_MOD_CTRL
-	};
+	config->keybinds[ACTION_OPEN_CMD] =
+		(struct normal_key){'n', KEY_MOD_CTRL};
 
-	config->keybinds[ACTION_TERMINAL] = (struct normal_key) {
-		'b', KEY_MOD_CTRL
-	};
+	config->keybinds[ACTION_TERMINAL] =
+		(struct normal_key){'b', KEY_MOD_CTRL};
 
-	config->keybinds[ACTION_QUIT_FORCED] = (struct normal_key) {
-		'q', KEY_MOD_ALT
-	};
+	config->keybinds[ACTION_QUIT_FORCED] =
+		(struct normal_key){'q', KEY_MOD_ALT};
 
-	config->keybinds[ACTION_CLOSE_FILE_FORCED] = (struct normal_key) {
-		'w', KEY_MOD_ALT
-	};
+	config->keybinds[ACTION_CLOSE_FILE_FORCED] =
+		(struct normal_key){'w', KEY_MOD_ALT};
 }
 
 
-void config_default(struct config* config) {
+void config_default(struct config* config)
+{
 	strcpy(config->shell, "");
 	strcpy(config->theme_path, "");
 
 	vector_init(
-		&config->language_plugins, 
-		sizeof(char*), 
+		&config->language_plugins,
+		sizeof(char*),
 		vector_char_array_destroy);
 
 	config->tab_size = 4;
@@ -338,12 +272,8 @@ void config_default(struct config* config) {
 	config_keybinds_default(config);
 }
 
-void config_check_equal_keybinds
-(
-	const struct config* config,
-	int* index1,
-	int* index2
-) 
+void config_check_equal_keybinds(
+	const struct config* config, int* index1, int* index2)
 {
 	for (int i = 0; i < ACTION_COUNT; i++) {
 		for (int j = i + 1; j < ACTION_COUNT; j++) {
@@ -362,16 +292,15 @@ void config_check_equal_keybinds
 	*index2 = -1;
 }
 
-static int is_control_char(uint32_t content) {
-	return (content == U'i' || content == U'm' ||
-			content == U'j' || content == U'[');
+static int is_control_char(uint32_t content)
+{
+	return (
+		content == U'i' || content == U'm' || content == U'j' ||
+		content == U'[');
 }
 
-int config_check_valid_keybinds
-(
-	const struct config* config,
-	int* index
-) 
+int config_check_valid_keybinds(
+	const struct config* config, int* index)
 {
 	for (int i = 0; i < ACTION_COUNT; i++) {
 		struct normal_key key = config->keybinds[i];
@@ -389,7 +318,7 @@ int config_check_valid_keybinds
 			if (key.modifiers == KEY_MOD_SHIFT ||
 				key.modifiers == KEY_MOD_CTRL_SHIFT ||
 				key.modifiers == KEY_MOD_SHIFT_ALT ||
-				key.modifiers == KEY_MOD_CTRL_SHIFT_ALT) 
+				key.modifiers == KEY_MOD_CTRL_SHIFT_ALT)
 			{
 				*index = i;
 				return 1;
@@ -401,7 +330,8 @@ int config_check_valid_keybinds
 	return -1;
 }
 
-static enum ansi_color parse_ansi(char* color, size_t len) {
+static enum ansi_color parse_ansi(char* color, size_t len)
+{
 	if (strncmp(color, "default", len) == 0) {
 		return DEFAULT;
 	}
@@ -439,7 +369,8 @@ static enum ansi_color parse_ansi(char* color, size_t len) {
 	}
 
 	if (strncmp(color, "bright_black", len) == 0) {
-		return BRIGHT_BLACK;;
+		return BRIGHT_BLACK;
+		;
 	}
 
 	if (strncmp(color, "bright_red", len) == 0) {
@@ -473,13 +404,14 @@ static enum ansi_color parse_ansi(char* color, size_t len) {
 	return DEFAULT;
 }
 
-static int is_hex_color(const char* color) {
+static int is_hex_color(const char* color)
+{
 	if (strlen(color) != 7) {
 		return 0;
 	}
 
 	for (int i = 1; i <= 6; i++) {
-		if (!isxdigit((unsigned char) color[i])) {
+		if (!isxdigit((unsigned char)color[i])) {
 			return 0;
 		}
 	}
@@ -487,7 +419,8 @@ static int is_hex_color(const char* color) {
 	return 1;
 }
 
-static struct color parse_rgb(char* color) {
+static struct color parse_rgb(char* color)
+{
 	uint8_t r, g, b;
 
 	if (*color == '#' && is_hex_color(color)) {
@@ -511,13 +444,14 @@ static struct color parse_rgb(char* color) {
 
 		else {
 			return ANSI_COLOR_DEFAULT;
-		}		
+		}
 	}
 
 	return ANSI_COLOR_DEFAULT;
 }
 
-static struct color parse_color(char* color, size_t len) {
+static struct color parse_color(char* color, size_t len)
+{
 	if (*color == '(' || *color == '#') {
 		return parse_rgb(color);
 	}
@@ -527,12 +461,8 @@ static struct color parse_color(char* color, size_t len) {
 	}
 }
 
-static int get_property
-(
-	const char* line, 
-	const char* name,
-	struct color* c
-) 
+static int
+get_property(const char* line, const char* name, struct color* c)
 {
 	char* value = strstr(line, name);
 
@@ -546,7 +476,7 @@ static int get_property
 		if (value) {
 			value++;
 
-			while (isspace((unsigned char) *value)) {
+			while (isspace((unsigned char)*value)) {
 				value++;
 			}
 
@@ -566,19 +496,14 @@ static int get_property
 
 					return 0;
 				}
-			} 
+			}
 		}
 	}
 
 	return -1;
 }
 
-static int parse_assignment
-(
-	char* line, 
-	char* key,
-	struct style* s
-) 
+static int parse_assignment(char* line, char* key, struct style* s)
 {
 	if (!line) {
 		return -1;
@@ -601,13 +526,15 @@ static int parse_assignment
 
 	if (get_property(value, "fg", &color) == 0) {
 		s->fg = color;
-	} else {
+	}
+	else {
 		s->fg = ANSI_COLOR_DEFAULT;
 	}
 
 	if (get_property(value, "bg", &color) == 0) {
 		s->bg = color;
-	} else {
+	}
+	else {
 		s->bg = ANSI_COLOR_DEFAULT;
 	}
 
@@ -643,7 +570,8 @@ enum section {
 	SEC_PLUGINS
 };
 
-static enum section parse_section(const char* line) {
+static enum section parse_section(const char* line)
+{
 	if (*line != '[') {
 		return SEC_NONE;
 	}
@@ -677,7 +605,8 @@ static enum section parse_section(const char* line) {
 	return SEC_NONE;
 }
 
-static void handle_ui(const char* key, struct style s, struct ui* ui) {
+static void handle_ui(const char* key, struct style s, struct ui* ui)
+{
 	if (strcmp(key, "normal") == 0) {
 		ui->normal = s;
 	}
@@ -712,66 +641,62 @@ static void handle_ui(const char* key, struct style s, struct ui* ui) {
 }
 
 
-static void handle_syntax
-(
-	const char* key, 
-	struct style s, 
-	struct style* style
-) 
+static void
+handle_syntax(const char* key, struct style s, struct style* style)
 {
-	if  (strcmp(key, "whitespace") == 0) {
+	if (strcmp(key, "whitespace") == 0) {
 		style[HL_WHITESPACE] = s;
 	}
 
-	else if  (strcmp(key, "comment") == 0) {
+	else if (strcmp(key, "comment") == 0) {
 		style[HL_COMMENT] = s;
 	}
 
-	else if  (strcmp(key, "keyword") == 0) {
+	else if (strcmp(key, "keyword") == 0) {
 		style[HL_KEYWORD] = s;
 	}
 
-	else if  (strcmp(key, "preprocessor") == 0) {
+	else if (strcmp(key, "preprocessor") == 0) {
 		style[HL_PREPROCESSOR] = s;
 	}
 
-	else if  (strcmp(key, "type") == 0) {
+	else if (strcmp(key, "type") == 0) {
 		style[HL_TYPE] = s;
 	}
 
-	else if  (strcmp(key, "constant") == 0) {
+	else if (strcmp(key, "constant") == 0) {
 		style[HL_CONSTANT] = s;
 	}
 
-	else if  (strcmp(key, "number") == 0) {
+	else if (strcmp(key, "number") == 0) {
 		style[HL_NUMBER] = s;
 	}
 
-	else if  (strcmp(key, "string") == 0) {
+	else if (strcmp(key, "string") == 0) {
 		style[HL_STRING] = s;
 	}
 
-	else if  (strcmp(key, "char") == 0) {
+	else if (strcmp(key, "char") == 0) {
 		style[HL_CHAR] = s;
 	}
 
-	else if  (strcmp(key, "operator") == 0) {
+	else if (strcmp(key, "operator") == 0) {
 		style[HL_OPERATOR] = s;
 	}
 
-	else if  (strcmp(key, "punctuation") == 0) {
+	else if (strcmp(key, "punctuation") == 0) {
 		style[HL_PUNCTUATION] = s;
 	}
 
-	else if  (strcmp(key, "function") == 0) {
+	else if (strcmp(key, "function") == 0) {
 		style[HL_FUNCTION] = s;
 	}
 
-	else if  (strcmp(key, "lib_function") == 0) {
+	else if (strcmp(key, "lib_function") == 0) {
 		style[HL_LIB_FUNCTION] = s;
 	}
 
-	else if 	(strcmp(key, "lib_type") == 0) {
+	else if (strcmp(key, "lib_type") == 0) {
 		style[HL_LIB_TYPE] = s;
 	}
 
@@ -783,20 +708,22 @@ static void handle_syntax
 		style[HL_METHOD_OR_ATTRIB] = s;
 	}
 
-	else if 	(strcmp(key, "posix") == 0) {
+	else if (strcmp(key, "posix") == 0) {
 		style[HL_POSIX] = s;
 	}
 
-	else if  (strcmp(key, "specifier") == 0) {
+	else if (strcmp(key, "specifier") == 0) {
 		style[HL_SPECIFIER] = s;
 	}
 }
 
-int config_load_specific_theme(struct config* config, const char* theme) {
+int config_load_specific_theme(
+	struct config* config, const char* theme)
+{
 	if (!theme || strlen(theme) == 0) {
 		return -1;
 	}
-	
+
 	char path[PATH_MAX_LENGTH];
 
 	if (make_theme_path(path, PATH_MAX_LENGTH, theme) < 0) {
@@ -806,12 +733,17 @@ int config_load_specific_theme(struct config* config, const char* theme) {
 	FILE* file = fopen(path, "r");
 
 	if (!file) {
-		snprintf(path, sizeof(path), "%s/themes/%s", NYTOR_DATADIR, theme);
+		snprintf(
+			path, sizeof(path), "%s/themes/%s", NYTOR_DATADIR, theme);
 
 		file = fopen(path, "r");
 
 		if (!file) {
-			snprintf(path, sizeof(path), "/usr/share/nytor/themes/%s", theme);
+			snprintf(
+				path,
+				sizeof(path),
+				"/usr/share/nytor/themes/%s",
+				theme);
 
 			file = fopen(path, "r");
 
@@ -860,8 +792,7 @@ int config_load_specific_theme(struct config* config, const char* theme) {
 	config->theme[HL_NORMAL] = config->ui.normal;
 	config->theme[HL_NONE] = config->ui.normal;
 
-	if (!color_equal(config->ui.normal.bg, ANSI_COLOR_DEFAULT)) 
-	{
+	if (!color_equal(config->ui.normal.bg, ANSI_COLOR_DEFAULT)) {
 		set_background_color(config, config->ui.normal.bg);
 	}
 
@@ -871,15 +802,11 @@ int config_load_specific_theme(struct config* config, const char* theme) {
 
 	fclose(file);
 
-	return 0;	
+	return 0;
 }
 
-static void parse_assignment_config
-(
-	char* line,
-	char* key,
-	char* value
-)
+static void
+parse_assignment_config(char* line, char* key, char* value)
 {
 	if (!line) {
 		return;
@@ -900,12 +827,8 @@ static void parse_assignment_config
 	strcpy(value, value_a);
 }
 
-static void handle_ui_config
-(
-	char* key,
-	char* value,
-	struct config* config
-)
+static void
+handle_ui_config(char* key, char* value, struct config* config)
 {
 	if (!key || !value) {
 		return;
@@ -918,7 +841,7 @@ static void handle_ui_config
 			char* end = strchr(value, '"');
 
 			if (end) {
-				size_t len = end - value; 
+				size_t len = end - value;
 				strncpy(config->theme_path, value, len);
 				config->theme_path[len] = '\0';
 			}
@@ -932,7 +855,7 @@ static void handle_ui_config
 			char* end = strchr(value, '"');
 
 			if (end) {
-				size_t len = end - value; 
+				size_t len = end - value;
 				strncpy(config->shell, value, len);
 				config->shell[len] = '\0';
 
@@ -950,7 +873,7 @@ static void handle_ui_config
 
 		else if (strcmp(value, "false") == 0) {
 			config->use_autocomplete = 0;
-		}		
+		}
 	}
 
 	if (strcmp(key, "tab_size") == 0) {
@@ -1066,14 +989,9 @@ static void handle_ui_config
 	}
 }
 
-static struct normal_key parse_key
-(
-	char* str
-) 
+static struct normal_key parse_key(char* str)
 {
-	struct normal_key key = (struct normal_key) {
-		KEY_CONTENT_NONE, 0
-	};
+	struct normal_key key = (struct normal_key){KEY_CONTENT_NONE, 0};
 
 	if (!str || strlen(str) == 0) {
 		return key;
@@ -1110,14 +1028,12 @@ static struct normal_key parse_key
 	return key;
 }
 
-static void parse_key_part
-(
-	struct normal_key* kb, 
+static void parse_key_part(
+	struct normal_key* kb,
 	char* part,
 	int* ctrl,
 	int* shift,
-	int* alt
-) 
+	int* alt)
 {
 	if (strcmp(part, "ctrl") == 0) {
 		if (ctrl) {
@@ -1142,10 +1058,9 @@ static void parse_key_part
 	}
 }
 
-static struct normal_key parse_keybind(const char* str) {
-	struct normal_key kb = (struct normal_key) {
-		-1, 0
-	};
+static struct normal_key parse_keybind(const char* str)
+{
+	struct normal_key kb = (struct normal_key){-1, 0};
 
 	const char* start = str + 1;
 
@@ -1160,8 +1075,7 @@ static struct normal_key parse_keybind(const char* str) {
 			part[len] = '\0';
 			strncpy(part, start, len);
 
-			parse_key_part(&kb, part, 
-				&ctrl, &shift, &alt);
+			parse_key_part(&kb, part, &ctrl, &shift, &alt);
 
 			start = str + 1;
 		}
@@ -1172,9 +1086,7 @@ static struct normal_key parse_keybind(const char* str) {
 	size_t len = str - start - 1;
 
 	if (len == 0) {
-		return (struct normal_key) {
-			-1, 0
-		};	
+		return (struct normal_key){-1, 0};
 	}
 
 	char part[len + 1];
@@ -1187,7 +1099,7 @@ static struct normal_key parse_keybind(const char* str) {
 
 	if (ctrl && shift && alt) {
 		modifiers = KEY_MOD_CTRL_SHIFT_ALT;
-	} 
+	}
 
 	else if (ctrl && shift) {
 		modifiers = KEY_MOD_CTRL_SHIFT;
@@ -1203,20 +1115,18 @@ static struct normal_key parse_keybind(const char* str) {
 
 	else if (ctrl) {
 		modifiers = KEY_MOD_CTRL;
-	} 
+	}
 
 	else if (shift) {
 		modifiers = KEY_MOD_SHIFT;
-	} 
+	}
 
 	else if (alt) {
 		modifiers = KEY_MOD_ALT;
 	}
 
 	if (!ctrl && !shift && !alt) {
-		return (struct normal_key) {
-			-1, 0
-		};
+		return (struct normal_key){-1, 0};
 	}
 
 	kb.modifiers = modifiers;
@@ -1224,12 +1134,8 @@ static struct normal_key parse_keybind(const char* str) {
 	return kb;
 }
 
-static void handle_keybinds
-(
-	const char* key,
-	const char* value,
-	struct config* config
-)
+static void handle_keybinds(
+	const char* key, const char* value, struct config* config)
 {
 	if (strcmp(key, "save") == 0) {
 		config->keybinds[ACTION_SAVE] = parse_keybind(value);
@@ -1268,7 +1174,8 @@ static void handle_keybinds
 	}
 
 	else if (strcmp(key, "move_start_line") == 0) {
-		config->keybinds[ACTION_MOVE_START_LINE] = parse_keybind(value);
+		config->keybinds[ACTION_MOVE_START_LINE] =
+			parse_keybind(value);
 	}
 
 	else if (strcmp(key, "move_end_line") == 0) {
@@ -1300,19 +1207,23 @@ static void handle_keybinds
 	}
 
 	else if (strcmp(key, "del_from_cursor_left") == 0) {
-		config->keybinds[ACTION_DEL_FROM_CURSOR_LEFT] = parse_keybind(value);
+		config->keybinds[ACTION_DEL_FROM_CURSOR_LEFT] =
+			parse_keybind(value);
 	}
 
 	else if (strcmp(key, "del_from_cursor_right") == 0) {
-		config->keybinds[ACTION_DEL_FROM_CURSOR_RIGHT] = parse_keybind(value);
+		config->keybinds[ACTION_DEL_FROM_CURSOR_RIGHT] =
+			parse_keybind(value);
 	}
 
 	else if (strcmp(key, "selection_move_up") == 0) {
-		config->keybinds[ACTION_SELECTION_MOVE_UP] = parse_keybind(value);
+		config->keybinds[ACTION_SELECTION_MOVE_UP] =
+			parse_keybind(value);
 	}
 
 	else if (strcmp(key, "selection_move_down") == 0) {
-		config->keybinds[ACTION_SELECTION_MOVE_DOWN] = parse_keybind(value);
+		config->keybinds[ACTION_SELECTION_MOVE_DOWN] =
+			parse_keybind(value);
 	}
 
 	else if (strcmp(key, "scroll_up") == 0) {
@@ -1324,27 +1235,33 @@ static void handle_keybinds
 	}
 
 	else if (strcmp(key, "scroll_terminal_up") == 0) {
-		config->keybinds[ACTION_SCROLL_TERMINAL_UP] = parse_keybind(value);
+		config->keybinds[ACTION_SCROLL_TERMINAL_UP] =
+			parse_keybind(value);
 	}
 
 	else if (strcmp(key, "scroll_terminal_down") == 0) {
-		config->keybinds[ACTION_SCROLL_TERMINAL_DOWN] = parse_keybind(value);
+		config->keybinds[ACTION_SCROLL_TERMINAL_DOWN] =
+			parse_keybind(value);
 	}
 
 	else if (strcmp(key, "move_word_right") == 0) {
-		config->keybinds[ACTION_MOVE_WORD_RIGHT] = parse_keybind(value);
+		config->keybinds[ACTION_MOVE_WORD_RIGHT] =
+			parse_keybind(value);
 	}
 
 	else if (strcmp(key, "move_word_left") == 0) {
-		config->keybinds[ACTION_MOVE_WORD_LEFT] = parse_keybind(value);
+		config->keybinds[ACTION_MOVE_WORD_LEFT] =
+			parse_keybind(value);
 	}
 
 	else if (strcmp(key, "move_fullword_right") == 0) {
-		config->keybinds[ACTION_MOVE_FULLWORD_RIGHT] = parse_keybind(value);
+		config->keybinds[ACTION_MOVE_FULLWORD_RIGHT] =
+			parse_keybind(value);
 	}
 
 	else if (strcmp(key, "move_fullword_left") == 0) {
-		config->keybinds[ACTION_MOVE_FULLWORD_LEFT] = parse_keybind(value);
+		config->keybinds[ACTION_MOVE_FULLWORD_LEFT] =
+			parse_keybind(value);
 	}
 
 	else if (strcmp(key, "suspend") == 0) {
@@ -1388,7 +1305,8 @@ static void handle_keybinds
 	}
 
 	else if (strcmp(key, "close_file_forced") == 0) {
-		config->keybinds[ACTION_CLOSE_FILE_FORCED] = parse_keybind(value);
+		config->keybinds[ACTION_CLOSE_FILE_FORCED] =
+			parse_keybind(value);
 	}
 
 	else if (strcmp(key, "open_cmd") == 0) {
@@ -1400,22 +1318,21 @@ static void handle_keybinds
 	}
 }
 
-static void handle_plugins
-(
-	const char* key,
-	const char* value,
-	struct config* config
-)
+static void handle_plugins(
+	const char* key, const char* value, struct config* config)
 {
 	if (strcmp(key, "language") == 0) {
-		char* v = malloc(PATH_MAX_LENGTH);
-		strcpy(v, value);
+		char* v = strdup(value);
+		if (!v) {
+			return;
+		}
 
 		vector_push(&config->language_plugins, &v);
 	}
 }
 
-int config_load(struct config* config) {
+int config_load(struct config* config)
+{
 	char path[PATH_MAX_LENGTH];
 
 	if (make_config_path(path, PATH_MAX_LENGTH) < 0) {
@@ -1454,7 +1371,7 @@ int config_load(struct config* config) {
 
 		if (current == SEC_UI) {
 			handle_ui_config(key, value, config);
-		} 
+		}
 
 		else if (current == SEC_KEYBINDS) {
 			handle_keybinds(key, value, config);

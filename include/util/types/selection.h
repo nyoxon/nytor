@@ -16,17 +16,12 @@ typedef struct {
 	Position end;
 
 	int active;
-	int linewise;
 } Selection;
 
 int selection_start_before_end(const Selection* sel);
 
-void selection_normalize
-(
-	const Selection* sel,
-	Position* a,
-	Position* b
-);
+void selection_normalize(
+	const Selection* sel, Position* a, Position* b);
 
 void selection_start(Selection* sel, Position pos);
 void selection_update(Selection* sel, Position pos);

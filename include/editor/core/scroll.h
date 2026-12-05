@@ -19,9 +19,9 @@ typedef struct {
 } TerminalSize;
 
 void update_scroll(
-	View* view, 
+	View* view,
 	const Position pos,
-	size_t cursor_screen_x, 
+	size_t cursor_screen_x,
 	TerminalSize* tsize);
 
 // the only part of the code responsible for mutating a tsize

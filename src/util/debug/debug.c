@@ -8,7 +8,8 @@
 // PRE: log != NULL
 // PRE: filename != NULL
 
-void log_init(Log* log, const char* filename) {
+void log_init(Log* log, const char* filename)
+{
 	log->fd = open(filename, O_WRONLY | O_TRUNC | O_CREAT, 0644);
 	log->filename = filename;
 }
@@ -17,7 +18,8 @@ void log_init(Log* log, const char* filename) {
 // PRE: log != NULL
 // PRE: fmt != NULL
 
-void log_write(const Log* log, const char* fmt, ...) {
+void log_write(const Log* log, const char* fmt, ...)
+{
 	if (log->fd < 0) {
 		return;
 	}

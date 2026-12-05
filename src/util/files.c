@@ -13,8 +13,9 @@
 
 #include "util/files.h"
 
-char* trim(char* s) {
-	while (isspace((unsigned char) *s)) {
+char* trim(char* s)
+{
+	while (isspace((unsigned char)*s)) {
 		s++;
 	}
 
@@ -24,7 +25,7 @@ char* trim(char* s) {
 
 	char* end = s + strlen(s) - 1;
 
-	while (end > s && isspace((unsigned char) *end)) {
+	while (end > s && isspace((unsigned char)*end)) {
 		end--;
 	}
 
@@ -33,7 +34,8 @@ char* trim(char* s) {
 	return s;
 }
 
-void get_filename_after_last_slash(char* out, const char* filename) {
+void get_filename_after_last_slash(char* out, const char* filename)
+{
 	const char* base = strrchr(filename, '/');
 
 	if (base) {
@@ -47,7 +49,8 @@ void get_filename_after_last_slash(char* out, const char* filename) {
 	strcpy(out, base);
 }
 
-int has_extension(const char* path, const char* ext) {
+int has_extension(const char* path, const char* ext)
+{
 	char* dot = strrchr(path, '.');
 
 	if (!dot) {
@@ -56,16 +59,12 @@ int has_extension(const char* path, const char* ext) {
 
 	if (strcmp(dot, ext) == 0) {
 		return 1;
-	} 
+	}
 
 	return 0;
 }
 
-int make_config_path
-(
-	char* out,
-	size_t size
-)
+int make_config_path(char* out, size_t size)
 {
 	if (!out) {
 		return -1;
@@ -77,14 +76,9 @@ int make_config_path
 		return -1;
 	}
 
-	int n = snprintf(
-		out,
-		size,
-		"%s/.config/nytor/config.ny",
-		home
-	);
+	int n = snprintf(out, size, "%s/.config/nytor/config.ny", home);
 
-	if (n < 0 || (size_t) n >= size) {
+	if (n < 0 || (size_t)n >= size) {
 		return -1;
 	}
 
@@ -93,7 +87,7 @@ int make_config_path
 	if (fd < 0) {
 		n = snprintf(out, size, "%s/config.ny", NYTOR_DATADIR);
 
-		if (n < 0 || (size_t) n >= size) {
+		if (n < 0 || (size_t)n >= size) {
 			return -1;
 		}
 
@@ -102,7 +96,7 @@ int make_config_path
 		if (fd < 0) {
 			n = snprintf(out, size, "/usr/share/nytor/config.ny");
 
-			if (n < 0 || (size_t) n >= size) {
+			if (n < 0 || (size_t)n >= size) {
 				return -1;
 			}
 
@@ -110,7 +104,7 @@ int make_config_path
 
 			if (fd < 0) {
 				return -1;
-			}	
+			}
 		}
 	}
 
@@ -120,12 +114,7 @@ int make_config_path
 }
 
 
-int make_theme_path
-(
-	char* out, 
-	size_t size, 
-	const char* path
-) 
+int make_theme_path(char* out, size_t size, const char* path)
 {
 	if (!out || !path || strcmp(path, "") == 0) {
 		return -1;
@@ -137,15 +126,10 @@ int make_theme_path
 		return -1;
 	}
 
-	int n = snprintf(
-		out,
-		size,
-		"%s/.config/nytor/themes/%s",
-		home,
-		path
-	);
+	int n =
+		snprintf(out, size, "%s/.config/nytor/themes/%s", home, path);
 
-	if (n < 0 || (size_t) n >= size) {
+	if (n < 0 || (size_t)n >= size) {
 		return -1;
 	}
 
@@ -154,16 +138,17 @@ int make_theme_path
 	if (fd < 0) {
 		n = snprintf(out, size, "%s/themes/%s", NYTOR_DATADIR, path);
 
-		if (n < 0 || (size_t) n >= size) {
+		if (n < 0 || (size_t)n >= size) {
 			return -1;
 		}
 
 		fd = open(out, O_RDONLY);
 
 		if (fd < 0) {
-			n = snprintf(out, size, "/usr/share/nytor/themes/%s", path);
+			n = snprintf(
+				out, size, "/usr/share/nytor/themes/%s", path);
 
-			if (n < 0 || (size_t) n >= size) {
+			if (n < 0 || (size_t)n >= size) {
 				return -1;
 			}
 
@@ -171,7 +156,7 @@ int make_theme_path
 
 			if (fd < 0) {
 				return -1;
-			}	
+			}
 		}
 	}
 
@@ -180,12 +165,8 @@ int make_theme_path
 	return 0;
 }
 
-int make_plugin_language_path
-(
-	char* out, 
-	size_t size, 
-	const char* path
-) 
+int make_plugin_language_path(
+	char* out, size_t size, const char* path)
 {
 	if (!out || !path || strcmp(path, "") == 0) {
 		return -1;
@@ -202,30 +183,36 @@ int make_plugin_language_path
 		size,
 		"%s/.config/nytor/plugins/languages/%s.so",
 		home,
-		path
-	);
+		path);
 
-	if (n < 0 || (size_t) n >= size) {
+	if (n < 0 || (size_t)n >= size) {
 		return -1;
 	}
 
 	int fd = open(out, O_RDONLY);
 
 	if (fd < 0) {
-		n = snprintf(out, size, "%s/plugins/languages/%s.so",
-			NYTOR_DATADIR, path);
+		n = snprintf(
+			out,
+			size,
+			"%s/plugins/languages/%s.so",
+			NYTOR_DATADIR,
+			path);
 
-		if (n < 0 || (size_t) n >= size) {
+		if (n < 0 || (size_t)n >= size) {
 			return -1;
 		}
 
 		fd = open(out, O_RDONLY);
 
 		if (fd < 0) {
-			n = snprintf(out, size,
-				"/usr/share/nytor/plugins/languages/%s.so", path);
+			n = snprintf(
+				out,
+				size,
+				"/usr/share/nytor/plugins/languages/%s.so",
+				path);
 
-			if (n < 0 || (size_t) n >= size) {
+			if (n < 0 || (size_t)n >= size) {
 				return -1;
 			}
 
@@ -233,7 +220,7 @@ int make_plugin_language_path
 
 			if (fd < 0) {
 				return -1;
-			}	
+			}
 		}
 	}
 
@@ -242,7 +229,8 @@ int make_plugin_language_path
 	return 0;
 }
 
-int file_exists(const char* filename) {
+int file_exists(const char* filename)
+{
 	int fd = open(filename, O_RDONLY);
 
 	if (fd == -1) {
@@ -255,7 +243,8 @@ int file_exists(const char* filename) {
 	}
 }
 
-char* absolute_parent_directory(const char* filename) {
+char* absolute_parent_directory(const char* filename)
+{
 	char* copy = strdup(filename);
 	char* dir = dirname(copy);
 
@@ -271,7 +260,8 @@ char* absolute_parent_directory(const char* filename) {
 	return strdup(absolute);
 }
 
-int parse_quoted(const char* src, char* dst, size_t dst_size) {
+int parse_quoted(const char* src, char* dst, size_t dst_size)
+{
 	if (*src != '"') {
 		return 0;
 	}
@@ -321,13 +311,8 @@ int parse_quoted(const char* src, char* dst, size_t dst_size) {
 	return 0;
 }
 
-int strjoin
-(
-	char* strings[],
-	size_t count,
-	char** out,
-	const char* separator
-)
+int strjoin(
+	char* strings[], size_t count, char** out, const char* separator)
 {
 	if (!out) {
 		return -1;
@@ -371,13 +356,16 @@ int strjoin
 }
 
 
-int isdir(const char* path) {
+int isdir(const char* path)
+{
 	if (!path) {
 		return 0;
 	}
 
 	char* expanded = expand_home_path(path);
-	if (!expanded) return 0;
+	if (!expanded) {
+		return 0;
+	}
 	path = expanded;
 
 	struct stat st;
@@ -386,7 +374,8 @@ int isdir(const char* path) {
 	return result;
 }
 
-char* expand_home_path(const char* path) {
+char* expand_home_path(const char* path)
+{
 	if (!path) {
 		errno = EINVAL;
 		return NULL;
@@ -397,6 +386,7 @@ char* expand_home_path(const char* path) {
 	}
 
 	const char* home = getenv("HOME");
+
 	if (!home) {
 		errno = ENOENT;
 		return NULL;
@@ -404,47 +394,44 @@ char* expand_home_path(const char* path) {
 
 	size_t home_size = strlen(home);
 	size_t suffix_size = strlen(path + 1);
+
 	if (home_size > SIZE_MAX - suffix_size - 1) {
 		errno = ENAMETOOLONG;
 		return NULL;
 	}
 
 	char* expanded = malloc(home_size + suffix_size + 1);
+
 	if (!expanded) {
 		return NULL;
 	}
 
 	memcpy(expanded, home, home_size);
 	memcpy(expanded + home_size, path + 1, suffix_size + 1);
+
 	return expanded;
 }
 
-double timespec_ms
-(
-	const struct timespec* start,
-	const struct timespec* end
-)
+double
+timespec_ms(const struct timespec* start, const struct timespec* end)
 {
 	return (end->tv_sec - start->tv_sec) * 1000.0 +
-		   (end->tv_nsec - start->tv_nsec) / 1e6;
+		(end->tv_nsec - start->tv_nsec) / 1e6;
 }
 
 
-int random_name
-(
-	char* out 	// pre allocated, nul terminated
-) 
+int random_name(char* out // pre allocated, nul terminated
+)
 {
 	if (!out || strlen(out) == 0) {
-		return - 1;
+		return -1;
 	}
 
-	const char charset[] = 
-		"abcdefghijklmnopqrstuvwxyz"
-		"ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-		"0123456789";
+	const char charset[] = "abcdefghijklmnopqrstuvwxyz"
+						   "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+						   "0123456789";
 
-	srand((unsigned) time(NULL));
+	srand((unsigned)time(NULL));
 
 	for (size_t i = 0; out[i] != '\0'; i++) {
 		out[i] = charset[rand() % (sizeof(charset) - 1)];

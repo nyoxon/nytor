@@ -24,6 +24,11 @@ int main(void) {
 	}
 	fprintf(stdout, "PASS editor data structures and Unicode cursor\n");
 
+	if (test_editor_files() != 0) {
+		return 1;
+	}
+	fprintf(stdout, "PASS editor file vector invariants\n");
+
 	if (test_editor_core() != 0) {
 		return 1;
 	}

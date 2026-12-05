@@ -3,35 +3,29 @@
 #include "editor/input/input.h"
 #include "editor/core/action.h"
 
-int editor_handle_input(Editor* editor, struct event event) {
+int editor_handle_input(Editor* editor, struct event event)
+{
 	int ret = 1;
 
 	if (editor->has_window) {
-		return editor_handle_window_input(
-			editor, 
-			event
-		);
+		return editor_handle_window_input(editor, event);
 	}
 
-	if (editor->status_bar.active && editor->status_bar.type == PT_INFO) {
-		if (event.type == EVENT_KEY)
-		{
+	if (editor->status_bar.active &&
+		editor->status_bar.type == PT_INFO)
+	{
+		if (event.type == EVENT_KEY) {
 			prompt_deactivate(
-				&editor->status_bar,
-				editor->tsize.rows
-			);
+				&editor->status_bar, editor->tsize.rows);
 		}
 
-		if (event.type == EVENT_MOUSE && event.mouse.pressed)
-		{
+		if (event.type == EVENT_MOUSE && event.mouse.pressed) {
 			prompt_deactivate(
-				&editor->status_bar,
-				editor->tsize.rows
-			);
+				&editor->status_bar, editor->tsize.rows);
 		}
 	}
 
-	switch(event.type) {
+	switch (event.type) {
 	case EVENT_KEY:
 		ret = editor_handle_normal_input(editor, event.key);
 		break;
@@ -41,17 +35,20 @@ int editor_handle_input(Editor* editor, struct event event) {
 		break;
 
 	default:
-		ret =  0;
+		ret = 0;
 		break;
 	}
 
-	cursor_clamp(&editor->cursor, 
-		file_size_line(&editor->actual_file->file, editor->cursor.pos.y), 
-		file_num_lines(&editor->actual_file->file));
+	cursor_clamp(
+		&editor->cursor,
+		file_size_line(
+			&editor_get_actual_file(editor)->file,
+			editor->cursor.pos.y),
+		file_num_lines(&editor_get_actual_file(editor)->file));
 
 	if (editor->config.cursor_follow_scroll) {
 		update_scroll(
-			&editor->view, 
+			&editor->view,
 			editor->cursor.pos,
 			editor_cursor_screen_x(editor),
 			&editor->tsize);
@@ -60,26 +57,27 @@ int editor_handle_input(Editor* editor, struct event event) {
 	return ret;
 }
 
-void editor_handle_file_change(Editor* editor) {
-	if (editor->actual_file->externally_deleted) {
+void editor_handle_file_change(Editor* editor)
+{
+	if (editor_get_actual_file(editor)->externally_deleted) {
 		editor_handle_deleted(editor);
 
 		return;
 	}
 
-	if (editor->actual_file->externally_moved_from) {
+	if (editor_get_actual_file(editor)->externally_moved_from) {
 		editor_handle_moved_from(editor);
 
 		return;
 	}
 
-	if (editor->actual_file->externally_modified) {
+	if (editor_get_actual_file(editor)->externally_modified) {
 		editor_handle_modified(editor);
 
 		return;
 	}
 
-	if (editor->actual_file->externally_attrib_changed) {
+	if (editor_get_actual_file(editor)->externally_attrib_changed) {
 		editor_handle_attrib_changed(editor);
 
 		return;

@@ -7,13 +7,11 @@
 // PRE: view != NULL
 // PRE: tsize != NULL
 
-void update_scroll
-(
-	View* view, 
+void update_scroll(
+	View* view,
 	const Position pos,
 	size_t cursor_screen_x,
-	TerminalSize* tsize
-) 
+	TerminalSize* tsize)
 {
 	if (pos.y < view->row_offset) {
 		view->row_offset = pos.y;
@@ -35,10 +33,12 @@ void update_scroll
 
 // PRE: tsize != NULL
 
-int update_terminal_size(TerminalSize* tsize) {
+int update_terminal_size(TerminalSize* tsize)
+{
 	struct winsize ws;
 
-	if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == -1 || ws.ws_col == 0) {
+	if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == -1 || ws.ws_col == 0)
+	{
 		return -1;
 	}
 
@@ -53,5 +53,5 @@ int update_terminal_size(TerminalSize* tsize) {
 		tsize->cols--;
 	}
 
-	return 0;	
+	return 0;
 }

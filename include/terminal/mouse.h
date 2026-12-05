@@ -18,9 +18,9 @@ struct mouse_event {
 	int pressed;
 };
 
-void mouse_on();
-void mouse_off();
+void mouse_on(void);
+void mouse_off(void);
 
-void mouse_get_event();
+void mouse_get_event(void);
 
 #endif

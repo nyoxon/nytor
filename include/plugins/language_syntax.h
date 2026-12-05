@@ -19,31 +19,31 @@
 // LATER: generic HL_VALUES
 
 enum highlight {
-	HL_NONE,			// must not be used
-	HL_NORMAL, 			// normal text
-	HL_WHITESPACE,		// whitespace
+	HL_NONE,	   // must not be used
+	HL_NORMAL,	   // normal text
+	HL_WHITESPACE, // whitespace
 
-	HL_KEYWORD, 		// for, while, if etc
-	HL_TYPE,			// int, float etc
-	HL_LIB_TYPE, 		// size_t etc
-	HL_POSIX_TYPE, 		// ssize_t etc
+	HL_KEYWORD,	   // for, while, if etc
+	HL_TYPE,	   // int, float etc
+	HL_LIB_TYPE,   // size_t etc
+	HL_POSIX_TYPE, // ssize_t etc
 
-	HL_PREPROCESSOR, 	// #define, #include etc
-	HL_CONSTANT,	 	// NULL etc
-	HL_NUMBER,		 	// 1, 2, 3, 4, 5, 6...
-	HL_STRING,		 	// "hello, world\n"
-	HL_CHAR,		 	// 'a'
+	HL_PREPROCESSOR, // #define, #include etc
+	HL_CONSTANT,	 // NULL etc
+	HL_NUMBER,		 // 1, 2, 3, 4, 5, 6...
+	HL_STRING,		 // "hello, world\n"
+	HL_CHAR,		 // 'a'
 
-	HL_COMMENT,		 	// // or /**/
-	HL_OPERATOR,	 	// >=, -, +, * etc
-	HL_PUNCTUATION,	 	// ;  { etc
-	HL_FUNCTION,	 	// my_function() (also used for labels)
-	HL_LIB_FUNCTION, 	// printf(), malloc(), sprintf() etc
-	HL_SPECIFIER,	 	// volatile, const, extern etc
-	HL_POSIX,		 	// write(), read() etc
+	HL_COMMENT,			 // // or /**/
+	HL_OPERATOR,		 // >=, -, +, * etc
+	HL_PUNCTUATION,		 // ;  { etc
+	HL_FUNCTION,		 // my_function() (also used for labels)
+	HL_LIB_FUNCTION,	 // printf(), malloc(), sprintf() etc
+	HL_SPECIFIER,		 // volatile, const, extern etc
+	HL_POSIX,			 // write(), read() etc
 	HL_METHOD_OR_ATTRIB, // foo.x, foo->x etc
 
-	HL_COUNT			// must not be used
+	HL_COUNT // must not be used
 };
 
 struct token {
@@ -100,7 +100,7 @@ struct lexer {
 		size_t len,
 		struct token* tokens,
 		size_t max_tokens,
-		enum lex_state state_in, // state before
+		enum lex_state state_in,  // state before
 		enum lex_state* state_out // state after
 	);
 

@@ -14,10 +14,7 @@
 
 #define CURSOR_STYLE_SIZE 5
 
-enum color_type {
-	COLOR_ANSI,
-	COLOR_RGB
-};
+enum color_type { COLOR_ANSI, COLOR_RGB };
 
 enum ansi_color {
 	BLACK,
@@ -57,11 +54,11 @@ struct color {
 int color_equal(struct color a, struct color b);
 
 enum modifier {
-	BOLD		= 1 << 0,
-	ITALIC		= 1 << 1,
-	UNDERLINE	= 1 << 2,
-	REVERSE		= 1 << 3,
-	DIM			= 1 << 4
+	BOLD = 1 << 0,
+	ITALIC = 1 << 1,
+	UNDERLINE = 1 << 2,
+	REVERSE = 1 << 3,
+	DIM = 1 << 4
 };
 
 struct style {
@@ -95,8 +92,8 @@ void write_color(const struct style* s);
 int terminal_supports_truecolor(void);
 int terminal_supports_256_colors(void);
 int terminal_supports_xterm_extensions(void);
-void reset_color();
-void invert_color();
+void reset_color(void);
+void invert_color(void);
 
 int ansi_fg(enum ansi_color c);
 int ansi_bg(enum ansi_color c);

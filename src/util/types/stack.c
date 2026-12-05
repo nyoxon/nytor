@@ -4,13 +4,8 @@
 
 #include "util/types/stack.h"
 
-void stack_init
-(
-	Stack* s,
-	size_t capacity,
-	size_t elem_size, 
-	Destructor destroy
-) 
+void stack_init(
+	Stack* s, size_t capacity, size_t elem_size, Destructor destroy)
 {
 	s->data = malloc(capacity * elem_size);
 
@@ -22,13 +17,15 @@ void stack_init
 	s->destroy = destroy;
 }
 
-void* stack_at(Stack* s, size_t i) {
+void* stack_at(Stack* s, size_t i)
+{
 	size_t index = (s->start + i) % s->capacity;
 
-	return (char*) s->data + index * s->elem_size;
+	return (char*)s->data + index * s->elem_size;
 }
 
-void stack_free(Stack* s) {
+void stack_free(Stack* s)
+{
 	if (s->destroy) {
 		for (size_t i = 0; i < s->size; i++) {
 			s->destroy(stack_at(s, i));
@@ -38,7 +35,8 @@ void stack_free(Stack* s) {
 	free(s->data);
 }
 
-void stack_push(Stack* s, const void* element) {
+void stack_push(Stack* s, const void* element)
+{
 	if (s->size == s->capacity) {
 		if (s->destroy) {
 			s->destroy(stack_at(s, 0));
@@ -50,15 +48,13 @@ void stack_push(Stack* s, const void* element) {
 		return;
 	}
 
-	memcpy(
-		stack_at(s, s->size),
-		element,
-		s->elem_size);
+	memcpy(stack_at(s, s->size), element, s->elem_size);
 
 	s->size++;
 }
 
-void stack_pop(Stack* s, void* out) {
+void stack_pop(Stack* s, void* out)
+{
 	if (s->size == 0) {
 		return;
 	}
@@ -76,7 +72,8 @@ void stack_pop(Stack* s, void* out) {
 	s->size--;
 }
 
-void* stack_peek(Stack* s) {
+void* stack_peek(Stack* s)
+{
 	if (s->size == 0) {
 		return NULL;
 	}
@@ -84,7 +81,8 @@ void* stack_peek(Stack* s) {
 	return stack_at(s, s->size - 1);
 }
 
-void stack_clear(Stack* s) {
+void stack_clear(Stack* s)
+{
 	if (!s || !s->data || s->size == 0) {
 		return;
 	}
@@ -96,6 +94,7 @@ void stack_clear(Stack* s) {
 	s->start = 0;
 }
 
-int stack_empty(Stack* s) {
+int stack_empty(Stack* s)
+{
 	return s->size == 0;
 }

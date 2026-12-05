@@ -28,10 +28,7 @@ enum arrow {
 	ARROW_LEFT
 };
 
-enum event_type {
-	EVENT_KEY,
-	EVENT_MOUSE
-};
+enum event_type { EVENT_KEY, EVENT_MOUSE };
 
 struct normal_key {
 	uint32_t content;
@@ -96,26 +93,23 @@ enum action {
 	ACTION_COUNT
 };
 
-int normal_key_equal
-(
-	const struct normal_key* a,
-	const struct normal_key* b
-);
+int normal_key_equal(
+	const struct normal_key* a, const struct normal_key* b);
 
 
 /// TERMINAL FUNCTIONS
 
-void hide_cursor();
-void show_cursor();
-void enable_raw_mode();
-void disable_raw_mode();
-void clean_terminal();
+void hide_cursor(void);
+void show_cursor(void);
+void enable_raw_mode(void);
+void disable_raw_mode(void);
+void clean_terminal(void);
 
 char* str_action(int index);
 char* str_modifier(uint32_t modifiers);
 
-void activate_terminal();
-void deactivate_terminal();
+void activate_terminal(void);
+void deactivate_terminal(void);
 
 void clean_prompt(size_t vsize);
 

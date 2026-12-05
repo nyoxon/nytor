@@ -14,21 +14,50 @@
 #define RENDER_BUFFER_SIZE 256
 
 static const struct style INVALID_CHAR = {
-	{ .type = COLOR_ANSI, .ansi = BLUE },
-	{ .type = COLOR_ANSI, .ansi = RED },
-	0
-};
+	{.type = COLOR_ANSI, .ansi = BLUE},
+	{.type = COLOR_ANSI, .ansi = RED},
+	0};
 
-static void move_terminal_cursor(size_t x, size_t y) {
+static void move_terminal_cursor(size_t x, size_t y)
+{
 	char buf[32];
-	int len = snprintf(buf, sizeof(buf), "\033[%zu;%zuH", y + 1, x + 1);
+	int len =
+		snprintf(buf, sizeof(buf), "\033[%zu;%zuH", y + 1, x + 1);
 	write(STDOUT_FILENO, buf, len);
 }
 
-static int is_selected(
-	Selection* sel, 
-	Position pos
-)
+static void write_spaces(size_t count)
+{
+	char spaces[RENDER_BUFFER_SIZE];
+	memset(spaces, ' ', sizeof(spaces));
+
+	while (count > 0) {
+		size_t chunk =
+			count < sizeof(spaces) ? count : sizeof(spaces);
+		write(STDOUT_FILENO, spaces, chunk);
+		count -= chunk;
+	}
+}
+
+static void flush_u32_buffer(uint32_t* buffer, size_t* count)
+{
+	if (*count > 0) {
+		u32_print(buffer, *count);
+		*count = 0;
+	}
+}
+
+static void
+push_u32_buffer(uint32_t* buffer, size_t* count, uint32_t value)
+{
+	if (*count == RENDER_BUFFER_SIZE) {
+		flush_u32_buffer(buffer, count);
+	}
+
+	buffer[(*count)++] = value;
+}
+
+static int is_selected(Selection* sel, Position pos)
 {
 	if (!sel->active) {
 		return 0;
@@ -43,7 +72,7 @@ static int is_selected(
 
 	if (a.y == b.y) {
 		return pos.x >= a.x && pos.x < b.x;
-	} 
+	}
 
 	if (pos.y == a.y) {
 		return pos.x >= a.x;
@@ -56,12 +85,8 @@ static int is_selected(
 	return 1;
 }
 
-static void index_line
-(
-	size_t y, 
-	size_t line_count,
-	struct style* style
-) 
+static void
+index_line(size_t y, size_t line_count, struct style* style)
 {
 	int digits = 1;
 	size_t tmp = line_count;
@@ -80,7 +105,8 @@ static void index_line
 	reset_color();
 }
 
-static int is_whitespace(uint32_t c) {
+static int is_whitespace(uint32_t c)
+{
 	switch (c) {
 	case U' ':
 	case U'\t':
@@ -93,19 +119,15 @@ static int is_whitespace(uint32_t c) {
 	}
 }
 
-static void apply_style
-(
-	Editor* editor,
-	enum highlight hl,
-	int selected
-)
+static void
+apply_style(Editor* editor, enum highlight hl, int selected)
 {
 	reset_color();
 
 	if (selected) {
 		write_color(&editor->config.ui.selection);
-		
-		// if (editor->actual_file->lexer) {
+
+		// if (editor_get_actual_file(editor)->lexer) {
 		// } else {
 		// 	invert_color();
 		// }
@@ -116,17 +138,16 @@ static void apply_style
 	write_color(&style);
 }
 
-static int check_line_in_selection(size_t y, size_t start_y, size_t end_y) {
+static int
+check_line_in_selection(size_t y, size_t start_y, size_t end_y)
+{
 	return (start_y <= y && y <= end_y) ||
-		   (end_y <= y && y <= start_y);
+		(end_y <= y && y <= start_y);
 }
 
 
-static size_t interval_overlap_width
-(
-	size_t a_begin, size_t a_end,
-	size_t b_begin, size_t b_end
-)
+static size_t interval_overlap_width(
+	size_t a_begin, size_t a_end, size_t b_begin, size_t b_end)
 {
 	size_t begin = MAX(a_begin, b_begin);
 	size_t end = MIN(a_end, b_end);
@@ -134,7 +155,8 @@ static size_t interval_overlap_width
 	return MAX(end - begin, 0);
 }
 
-static void write_hex_byte(uint8_t x) {
+static void write_hex_byte(uint8_t x)
+{
 	static const char hex[] = "0123456789ABCDEF";
 
 	char out[2];
@@ -146,15 +168,11 @@ static void write_hex_byte(uint8_t x) {
 
 
 // renders the last line in the terminal
-static void render_last_empty_line
-(
-	Editor* editor,
-	size_t screen_rows,
-	size_t screen_cols
-)
+static void render_last_empty_line(
+	Editor* editor, size_t screen_rows, size_t screen_cols)
 {
 	size_t last_line = screen_rows;
-	
+
 	write_color(&editor->config.ui.normal);
 
 	size_t gutter = editor->tsize.cols - screen_cols;
@@ -164,26 +182,19 @@ static void render_last_empty_line
 	remaining += gutter + 1;
 	gutter = 0;
 
-	char buf[remaining];
-	memset(buf, ' ', remaining);
-
 	move_terminal_cursor(gutter, last_line);
-
-	write(STDOUT_FILENO, buf, remaining);
+	write_spaces(remaining);
 }
 
 
 // render the last lines in the terminal
-static void render_last_lines
-(
+static void render_last_lines(
 	Editor* editor,
 	size_t screen_rows,
 	size_t screen_cols,
-	size_t last_line
-)
+	size_t last_line)
 {
-	size_t first_empty_row = 
-	(last_line > editor->view.row_offset)
+	size_t first_empty_row = (last_line > editor->view.row_offset)
 		? last_line - editor->view.row_offset
 		: last_line + 1;
 
@@ -199,27 +210,19 @@ static void render_last_lines
 		remaining_lines++;
 		gutter = 0;
 
-		char buf[remaining];
-		memset(buf, ' ', remaining);
-
 		for (size_t y = 0; y < remaining_lines; y++) {
 			move_terminal_cursor(gutter, first_empty_row + y);
-
-			write(STDOUT_FILENO, buf, remaining);
+			write_spaces(remaining);
 		}
-	}	
+	}
 }
 
-static void render_utf
-(
-	Editor* editor,
-	size_t screen_rows,
-	size_t screen_cols
-)
-{	
+static void
+render_utf(Editor* editor, size_t screen_rows, size_t screen_cols)
+{
 	size_t last_line = 0;
 
-	uint32_t u32buf[screen_cols];
+	uint32_t u32buf[RENDER_BUFFER_SIZE];
 	size_t codepoints = 0;
 
 	for (size_t y = 0; y < screen_rows; y++) {
@@ -229,7 +232,9 @@ static void render_utf
 
 		// log_write(&editor->log, "%zu, %zu", y + 1, screen_rows);
 
-		if (file_row >= file_num_lines(&editor->actual_file->file)) {
+		if (file_row >=
+			file_num_lines(&editor_get_actual_file(editor)->file))
+		{
 			break;
 		}
 
@@ -238,8 +243,7 @@ static void render_utf
 		}
 
 		const u32string* line = file_get_line_text(
-			&editor->actual_file->file,
-			file_row);
+			&editor_get_actual_file(editor)->file, file_row);
 
 		size_t size = u32string_size(line);
 
@@ -252,13 +256,15 @@ static void render_utf
 
 			reset_color();
 
-			if (background && editor->actual_file->file.dirty) {
+			if (background &&
+				editor_get_actual_file(editor)->file.dirty)
+			{
 				style.modifiers |= REVERSE;
 			}
 
 			index_line(
-				file_row, 
-				file_num_lines(&editor->actual_file->file),
+				file_row,
+				file_num_lines(&editor_get_actual_file(editor)->file),
 				&style);
 
 			write_color(&editor->config.ui.normal);
@@ -270,12 +276,9 @@ static void render_utf
 
 
 		// prints a ' ' in a selected empty line
-		if (size == 0 &&
-			editor->sel.active && 
+		if (size == 0 && editor->sel.active &&
 			check_line_in_selection(
-				file_row,
-				editor->sel.start.y,
-				editor->sel.end.y))
+				file_row, editor->sel.start.y, editor->sel.end.y))
 		{
 			empty_selected_line = 1;
 			write_color(&editor->config.ui.selection);
@@ -283,10 +286,11 @@ static void render_utf
 			reset_color();
 		}
 
-		struct lexer* lexer = editor->actual_file->lexer;
+		struct lexer* lexer = editor_get_actual_file(editor)->lexer;
 
 		Vector* tokens = (lexer)
-			? file_get_line_tokens(&editor->actual_file->file, file_row)
+			? file_get_line_tokens(
+				  &editor_get_actual_file(editor)->file, file_row)
 			: NULL;
 
 
@@ -302,15 +306,16 @@ static void render_utf
 			size_t width = char_screen_width(
 				c,
 				cursor_screen_x,
-				editor->actual_file->file.tab_size
-			);
+				editor_get_actual_file(editor)->file.tab_size);
 
 			if (cursor_screen_x + width <= editor->view.col_offset) {
 				cursor_screen_x += width;
 				continue;
 			}
 
-			if (cursor_screen_x >= editor->view.col_offset + screen_cols) {
+			if (cursor_screen_x >=
+				editor->view.col_offset + screen_cols)
+			{
 				if (codepoints > 0) {
 					u32_print(u32buf, codepoints);
 					codepoints = 0;
@@ -322,9 +327,8 @@ static void render_utf
 			enum highlight hl = HL_NONE;
 
 			// checks if x is selected
-			int selected = is_selected(
-				&editor->sel,
-				(Position) { x, file_row });
+			int selected =
+				is_selected(&editor->sel, (Position){x, file_row});
 
 			if (is_whitespace(c)) {
 				hl = HL_WHITESPACE;
@@ -335,15 +339,12 @@ static void render_utf
 				size_t ntokens = tokens->size;
 				struct token* token = vector_get(tokens, current);
 
-				while (current + 1 < ntokens && 
-					x >= token->end)
-				{
+				while (current + 1 < ntokens && x >= token->end) {
 					current++;
 					token = vector_get(tokens, current);
 				}
 
-				if (current < ntokens &&
-					x >= token->begin &&
+				if (current < ntokens && x >= token->begin &&
 					x < token->end)
 				{
 					hl = token->highlight;
@@ -361,7 +362,7 @@ static void render_utf
 			// hl or selected changes (preservation)
 			if (selected != current_selected ||
 				hl != current_highlight ||
-				!editor->actual_file->lexer) 
+				!editor_get_actual_file(editor)->lexer)
 			{
 				u32_print(u32buf, codepoints);
 				codepoints = 0;
@@ -374,24 +375,25 @@ static void render_utf
 
 			// substitutes ' ' by '.'
 			if (c == U' ') {
-				u32buf[codepoints++] = 
-					editor->config.show_tabs ? U'.' :  U' ';
+				push_u32_buffer(
+					u32buf,
+					&codepoints,
+					editor->config.show_tabs ? U'.' : U' ');
 			}
 
 			// print on screen
 			else if (c == U'\t') {
 				size_t visible = interval_overlap_width(
-					cursor_screen_x, cursor_screen_x + width,
+					cursor_screen_x,
+					cursor_screen_x + width,
 					editor->view.col_offset,
-					editor->view.col_offset + screen_cols
-				);
+					editor->view.col_offset + screen_cols);
 
-				char to_print = (editor->config.show_tabs)
-					? '.'
-					: ' ';
+				char to_print =
+					(editor->config.show_tabs) ? '.' : ' ';
 
 				for (size_t i = 0; i < visible; i++) {
-					u32buf[codepoints++] = to_print; 
+					push_u32_buffer(u32buf, &codepoints, to_print);
 				}
 			}
 
@@ -403,14 +405,14 @@ static void render_utf
 					if (!selected) {
 						write_color(&INVALID_CHAR);
 					}
-					
-					write_hex_byte((uint8_t) c);
+
+					write_hex_byte((uint8_t)c);
 
 					apply_style(editor, current_highlight, 0);
 				}
 
 				else {
-					u32buf[codepoints++] = c;
+					push_u32_buffer(u32buf, &codepoints, c);
 				}
 			}
 
@@ -439,93 +441,90 @@ static void render_utf
 				remaining--;
 			}
 
-			char buf[remaining];
-			memset(buf, ' ', remaining);
-
-			write(STDOUT_FILENO, buf, remaining);
+			write_spaces(remaining);
 		}
 
 		// codepoints = 0;
 		write(STDOUT_FILENO, "\n", 1);
 	}
-	
-	render_last_lines(
-		editor,
-		screen_rows,
-		screen_cols,
-		last_line
-	);
+
+	render_last_lines(editor, screen_rows, screen_cols, last_line);
 }
 
-void editor_move_screen_cursor(Editor* editor) {
+void editor_move_screen_cursor(Editor* editor)
+{
 	size_t cursor_screen_x = editor_cursor_screen_x(editor);
 
 	size_t gutter_width = (editor->config.line_numbers)
-		? get_gutter_width(file_num_lines(&editor->actual_file->file))
+		? get_gutter_width(
+			  file_num_lines(&editor_get_actual_file(editor)->file))
 		: 0;
 
 	Position screen_cursor;
 
-	size_t x = cursor_screen_x + gutter_width - editor->view.col_offset;
+	size_t x =
+		cursor_screen_x + gutter_width - editor->view.col_offset;
 	size_t y = editor->cursor.pos.y - editor->view.row_offset;
 
-	screen_cursor = (Position) { x, y };
+	screen_cursor = (Position){x, y};
 
 	move_terminal_cursor(screen_cursor.x, screen_cursor.y);
 }
 
-static int cursor_is_visible(Editor* editor) {
+static int cursor_is_visible(Editor* editor)
+{
 	const u32string* line = file_get_line_text(
-		&editor->actual_file->file,
-		editor->cursor.pos.y
-	);
-	
+		&editor_get_actual_file(editor)->file, editor->cursor.pos.y);
+
 	size_t x = file_to_screen_x(
 		line,
 		editor->cursor.pos.x,
-		editor->actual_file->file.tab_size
-	);
+		editor_get_actual_file(editor)->file.tab_size);
 
 	size_t gutter_width = (editor->config.line_numbers)
-		? get_gutter_width(file_num_lines(&editor->actual_file->file))
+		? get_gutter_width(
+			  file_num_lines(&editor_get_actual_file(editor)->file))
 		: 0;
 
 	size_t screen_rows = editor->tsize.rows;
 	size_t screen_cols = editor->tsize.cols - gutter_width;
-	
-	return (editor->cursor.pos.y >= editor->view.row_offset &&
-		editor->cursor.pos.y < screen_rows + 
-			editor->view.row_offset &&
+
+	return (
+		editor->cursor.pos.y >= editor->view.row_offset &&
+		editor->cursor.pos.y <
+			screen_rows + editor->view.row_offset &&
 		x >= editor->view.col_offset &&
 		x < screen_cols + editor->view.col_offset);
 }
 
-void editor_render(Editor* editor) {
+void editor_render(Editor* editor)
+{
 	if (terminal_supports_xterm_extensions()) {
 		write(
-			STDOUT_FILENO, 
-			editor->config.ui.cursor_style, 
-			CURSOR_STYLE_SIZE
-		);
+			STDOUT_FILENO,
+			editor->config.ui.cursor_style,
+			CURSOR_STYLE_SIZE);
 	}
 
 	write(STDOUT_FILENO, "\033[H", 3);
 
 	size_t gutter_width = (editor->config.line_numbers)
-		? get_gutter_width(file_num_lines(&editor->actual_file->file))
+		? get_gutter_width(
+			  file_num_lines(&editor_get_actual_file(editor)->file))
 		: 0;
 
 	size_t screen_rows = editor->tsize.rows;
 	size_t screen_cols = editor->tsize.cols - gutter_width;
 
 	// write(STDOUT_FILENO, "\x1b]122\x07", strlen("\x1b]122\x07"));
-	
+
+	hide_cursor();
+
 	if (!editor->has_window) {
-		hide_cursor();
 		render_utf(editor, screen_rows, screen_cols);
-		reset_color();		
+		reset_color();
 	}
-	
+
 	else {
 		if (!editor->status_bar.active) {
 			// necessary, because if the prompt
@@ -533,33 +532,27 @@ void editor_render(Editor* editor) {
 			// will have cleared the last line,
 			// and only render_utf would
 			// render it again
-			render_last_empty_line(
-				editor,
-				screen_rows,
-				screen_cols
-			);
+			render_last_empty_line(editor, screen_rows, screen_cols);
 		}
-		
-		window_draw(
-			&editor->window, 
-			&editor->config.ui.window_color);
+
+		window_draw(&editor->window, &editor->config.ui.window_color);
 	}
 
 	prompt_drawn(
-		&editor->status_bar, 
+		&editor->status_bar,
 		&editor->config.ui.status_bar,
 		&editor->tsize);
-	
+
 	if (!editor->has_window) {
 		if (!editor->status_bar.active ||
-			editor->status_bar.type != PT_INTERACTIVE) 
+			editor->status_bar.type != PT_INTERACTIVE)
 		{
 			editor_move_screen_cursor(editor);
-		}			
+		}
 	}
 
 	if (editor->config.cursor_follow_scroll ||
-	    cursor_is_visible(editor))
+		cursor_is_visible(editor))
 	{
 		show_cursor();
 	}

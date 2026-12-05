@@ -18,18 +18,17 @@ enum clipboard_backend {
 
 typedef struct {
 	u32string text;
-	int linewise;
 } Clipboard;
 
-Clipboard clipboard_new();
+Clipboard clipboard_new(void);
 void clipboard_free(Clipboard* cb);
 
 size_t clipboard_count_newlines(const Clipboard* cb);
 
-void detect_clipboard_backend();
+void detect_clipboard_backend(void);
 
 void clipboard_set(u32string* text);
-u32string clipboard_get();
+u32string clipboard_get(void);
 
 extern enum clipboard_backend CB_BACKEND;
 

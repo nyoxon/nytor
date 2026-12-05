@@ -16,6 +16,11 @@
 #include "util/types/stack.h"
 
 int test_editor_misc(void) {
+	Prompt initial_prompt = prompt_new((TerminalSize) {0});
+	CHECK(initial_prompt.invert_color == 0);
+	u32string_free(&initial_prompt.label);
+	u32string_free(&initial_prompt.buf);
+
 	Stack stack;
 	stack_init(&stack, 2, sizeof(int), NULL);
 	int one = 1, two = 2, three = 3;
@@ -36,8 +41,6 @@ int test_editor_misc(void) {
 	Clipboard clipboard = clipboard_new();
 	u32string_appendu8(&clipboard.text, "one\ntwo\n");
 	CHECK(clipboard_count_newlines(&clipboard) == 2);
-	clipboard.linewise = 1;
-	CHECK(clipboard.linewise);
 	CB_BACKEND = CLIPBOARD_NONE;
 	clipboard_set(&clipboard.text);
 	clipboard_free(&clipboard);
@@ -122,6 +125,10 @@ int test_editor_misc(void) {
 
 	Editor editor = {0};
 	prompt_init(&editor.status_bar, PROMPT_CMD, PT_INTERACTIVE);
+	u32string empty_command = u32string_new();
+	CHECK(editor_handle_cmd(&editor, &empty_command) == 0);
+	CHECK(prompt_has_label(&editor.status_bar, PROMPT_CMD));
+	u32string_free(&empty_command);
 	u32string invalid_command = u32string_from("not-a-real-command");
 	CHECK(editor_handle_cmd(&editor, &invalid_command) == 0);
 	CHECK(prompt_has_label(&editor.status_bar, PROMPT_INVALID_COMMAND));

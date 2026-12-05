@@ -16,9 +16,7 @@ typedef enum {
 	WINDOW_QUIT_PROGRAM,
 } WindowResult;
 
-typedef WindowResult (*WindowSelectCallback) (
-	void* userdata
-);
+typedef WindowResult (*WindowSelectCallback)(void* userdata);
 
 typedef enum {
 	WINDOWPOS_CUSTOM,
@@ -29,12 +27,12 @@ typedef struct {
 	Position pos;
 	WindowPosType pos_type;
 
-	float sw; 
+	float sw;
 	float sh;
 
 	TerminalSize tsize;
 	size_t tab_size;
-	
+
 	WindowSelectCallback on_select;
 } WindowOptions;
 
@@ -42,7 +40,8 @@ struct Window {
 	Position pos;
 	WindowPosType pos_type;
 
-	float sw; float sh; // relative values
+	float sw;
+	float sh; // relative values
 
 	size_t tab_size;
 

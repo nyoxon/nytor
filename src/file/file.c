@@ -6,114 +6,430 @@
 #include <unistd.h>
 #include <assert.h>
 #include <errno.h>
+#include <sys/stat.h>
+
+#ifdef __linux__
+#include <sys/xattr.h>
+#endif
+
+#ifdef __FreeBSD__
+#include <sys/extattr.h>
+#endif
 
 #include "file/file.h"
 #include "terminal/input.h"
 #include "util/files.h"
 
-static void vector_line_destroy(void* ptr) {
-	Line* line = (Line*) ptr;
+static void vector_line_destroy(void* ptr)
+{
+	Line* line = (Line*)ptr;
 	line_free(line);
 }
 
-void file_set_name(File* file, const char* path, int destroy) {
-	if (destroy) {
-		free(file->path);
-		free(file->filename);
+static int checked_size_add(size_t a, size_t b, size_t* out)
+{
+	if (a > SIZE_MAX - b) {
+		errno = EOVERFLOW;
+		return -1;
+	}
+
+	*out = a + b;
+	return 0;
+}
+
+static int checked_u32_allocation_size(size_t count, size_t* bytes)
+{
+	if (count > SIZE_MAX / sizeof(uint32_t)) {
+		errno = EOVERFLOW;
+		return -1;
+	}
+
+	*bytes = count * sizeof(uint32_t);
+	return 0;
+}
+
+void file_name_free(FileName* name)
+{
+	if (!name) {
+		return;
+	}
+
+	free(name->filename);
+	free(name->relative);
+	free(name->absolute);
+	name->filename = NULL;
+	name->relative = NULL;
+	name->absolute = NULL;
+}
+
+static int normalize_absolute_path(
+	const char* path, char* absolute, size_t absolute_size)
+{
+	if (!path || path[0] == '\0' || path[strlen(path) - 1] == '/') {
+		errno = EINVAL;
+		return -1;
+	}
+
+	char cwd[PATH_MAX_LENGTH];
+	char candidate[PATH_MAX_LENGTH];
+	if (path[0] == '/') {
+		int n = snprintf(candidate, sizeof(candidate), "%s", path);
+		if (n < 0 || (size_t)n >= sizeof(candidate)) {
+			errno = ENAMETOOLONG;
+			return -1;
+		}
+	}
+	else {
+		if (!getcwd(cwd, sizeof(cwd))) {
+			return -1;
+		}
+
+		int n = snprintf(
+			candidate, sizeof(candidate), "%s/%s", cwd, path);
+		if (n < 0 || (size_t)n >= sizeof(candidate)) {
+			errno = ENAMETOOLONG;
+			return -1;
+		}
+	}
+
+	char resolved[PATH_MAX_LENGTH];
+	if (realpath(candidate, resolved)) {
+		size_t resolved_size = strlen(resolved);
+		if (resolved_size + 1 > absolute_size) {
+			errno = ENAMETOOLONG;
+			return -1;
+		}
+		memcpy(absolute, resolved, resolved_size + 1);
+		return 0;
+	}
+
+	// Resolve the longest existing prefix using the original component order.
+	// This preserves symlink semantics for paths such as link/../new-file.
+	char prefix[PATH_MAX_LENGTH];
+	memcpy(prefix, candidate, strlen(candidate) + 1);
+	char suffix[PATH_MAX_LENGTH] = {0};
+	while (!realpath(prefix, resolved)) {
+		char* slash = strrchr(prefix, '/');
+		if (!slash) {
+			// The filesystem root should always resolve; preserve errno if it
+			// does not, since the path cannot be canonicalized safely.
+			return -1;
+		}
+
+		const char* basename = slash + 1;
+		size_t basename_size = strlen(basename);
+		size_t suffix_size = strlen(suffix);
+		if (basename_size + (suffix_size ? 1 : 0) + suffix_size + 1 >
+			sizeof(suffix))
+		{
+			errno = ENAMETOOLONG;
+			return -1;
+		}
+
+		char next_suffix[PATH_MAX_LENGTH];
+		int n = snprintf(
+			next_suffix,
+			sizeof(next_suffix),
+			"%s%s%s",
+			basename,
+			suffix_size ? "/" : "",
+			suffix);
+		if (n < 0 || (size_t)n >= sizeof(next_suffix)) {
+			errno = ENAMETOOLONG;
+			return -1;
+		}
+		memcpy(suffix, next_suffix, (size_t)n + 1);
+
+		if (slash == prefix) {
+			slash[1] = '\0';
+		}
+		else {
+			*slash = '\0';
+		}
+	}
+
+	size_t used = strlen(resolved);
+	memcpy(absolute, resolved, used + 1);
+	const char* part = suffix;
+	while (*part) {
+		while (*part == '/') {
+			part++;
+		}
+		if (!*part) {
+			break;
+		}
+
+		const char* end = part;
+		while (*end && *end != '/') {
+			end++;
+		}
+		size_t length = (size_t)(end - part);
+		if (length == 1 && part[0] == '.') {
+			part = end;
+			continue;
+		}
+		if (length == 2 && part[0] == '.' && part[1] == '.') {
+			// A parent traversal after an unresolved component cannot be
+			// canonicalized without changing the path's filesystem semantics.
+			errno = ENOENT;
+			return -1;
+		}
+
+		size_t separator = used > 1 ? 1 : 0;
+		if (used + separator + length + 1 > absolute_size) {
+			errno = ENAMETOOLONG;
+			return -1;
+		}
+		if (separator) {
+			absolute[used++] = '/';
+		}
+		memcpy(absolute + used, part, length);
+		used += length;
+		absolute[used] = '\0';
+		part = end;
+	}
+	return 0;
+}
+
+int file_name_prepare(const char* path, FileName* out)
+{
+	if (!out) {
+		errno = EINVAL;
+		return -1;
 	}
 
 	if (!path) {
-		file->path = file->filename = NULL;
+		file_name_free(out);
+		return 0;
+	}
+	if (path[0] == '\0') {
+		errno = EINVAL;
+		return -1;
 	}
 
+	char cwd[PATH_MAX_LENGTH];
+	char absolute[PATH_MAX_LENGTH];
+	char relative[PATH_MAX_LENGTH] = {0};
+
+	if (normalize_absolute_path(path, absolute, sizeof(absolute)) < 0)
+	{
+		return -1;
+	}
+
+	if (path[0] == '/') {
+		if (!getcwd(cwd, sizeof(cwd))) {
+			return -1;
+		}
+
+		size_t common = 0;
+		while (cwd[common] && absolute[common] &&
+			   cwd[common] == absolute[common])
+		{
+			common++;
+		}
+
+		if (cwd[common] != '\0' ||
+			(absolute[common] != '\0' && absolute[common] != '/'))
+		{
+			while (common > 0 && cwd[common - 1] != '/') {
+				common--;
+			}
+		}
+
+		size_t up = 0;
+		if (cwd[common]) {
+			up = 1;
+			for (size_t i = common; cwd[i]; i++) {
+				if (cwd[i] == '/') {
+					up++;
+				}
+			}
+		}
+
+		size_t used = 0;
+		while (up > 0) {
+			if (used + 3 >= sizeof(relative)) {
+				errno = ENAMETOOLONG;
+				return -1;
+			}
+			memcpy(relative + used, "../", 3);
+			used += 3;
+			up--;
+		}
+		relative[used] = '\0';
+
+		const char* rest = absolute + common;
+		while (*rest == '/') {
+			rest++;
+		}
+
+		if (*rest) {
+			size_t rest_size = strlen(rest);
+			if (used + rest_size + 1 > sizeof(relative)) {
+				errno = ENAMETOOLONG;
+				return -1;
+			}
+			memcpy(relative + used, rest, rest_size + 1);
+		}
+		else if (used > 0 && relative[used - 1] == '/') {
+			relative[used - 1] = '\0';
+		}
+	}
 	else {
-		file->path = strdup(path);
-
-		char filename[PATH_MAX_LENGTH];
-
-		get_filename_after_last_slash(filename, path);
-
-		file->filename = strdup(filename);
+		size_t path_size = strlen(path);
+		if (path_size + 1 > sizeof(relative)) {
+			errno = ENAMETOOLONG;
+			return -1;
+		}
+		memcpy(relative, path, path_size + 1);
 	}
+
+	const char* filename = strrchr(path, '/');
+	filename = filename ? filename + 1 : path;
+
+	FileName prepared = {0};
+	prepared.absolute = strdup(absolute);
+	prepared.relative = strdup(relative);
+	prepared.filename = strdup(filename);
+	if (!prepared.absolute || !prepared.relative ||
+		!prepared.filename)
+	{
+		file_name_free(&prepared);
+		return -1;
+	}
+
+	file_name_free(out);
+	*out = prepared;
+	return 0;
 }
 
-void file_init(File* file) {
+void file_set_name_take(File* file, FileName* name)
+{
+	assert(file != NULL);
+	assert(name != NULL);
+
+	free(file->filename);
+	free(file->relative);
+	free(file->absolute);
+
+	file->filename = name->filename;
+	file->relative = name->relative;
+	file->absolute = name->absolute;
+
+	name->filename = NULL;
+	name->relative = NULL;
+	name->absolute = NULL;
+}
+
+int file_set_name(File* file, const char* path)
+{
+	if (!file) {
+		errno = EINVAL;
+		return -1;
+	}
+
+	FileName prepared = {0};
+	if (file_name_prepare(path, &prepared) < 0) {
+		return -1;
+	}
+
+	file_set_name_take(file, &prepared);
+	return 0;
+}
+
+static void set_file_name_error(Result* result, const char* operation)
+{
+	int saved_errno = errno;
+	char reason[512];
+
+	snprintf(
+		reason,
+		sizeof(reason),
+		"%s: %s",
+		operation,
+		strerror(saved_errno));
+	result_set_error(
+		result,
+		saved_errno == ENOMEM ? ERROR_MALLOC : ERROR_INVALID_ARGUMENT,
+		reason);
+	errno = saved_errno;
+}
+
+void file_init(File* file)
+{
 	if (!file) {
 		return;
 	}
 
-	file->path = NULL;
+	file->absolute = NULL;
+	file->relative = NULL;
 	file->filename = NULL;
 	vector_init(&file->lines, sizeof(Line), vector_line_destroy);
 }
 
-void file_free(File* file) {
-	if (!file) { return; }
+void file_free(File* file)
+{
+	if (!file) {
+		return;
+	}
 
 	free(file->filename);
-	free(file->path);
+	free(file->relative);
+	free(file->absolute);
 	vector_free(&file->lines);
 }
 
-void file_set_line_dirty(File* file, size_t y) {
+void file_set_line_dirty(File* file, size_t y)
+{
 	Line* line = vector_get(&file->lines, y);
 	line->dirty = 1;
 }
 
-void file_set_all_lines_dirty(File* file) {
+void file_set_all_lines_dirty(File* file)
+{
 	for (size_t i = 0; i < file->lines.size; i++) {
 		Line* line = vector_get(&file->lines, i);
 		line->dirty = 1;
 	}
 }
 
-void file_set_has_dirty_line(File* file) {
+void file_set_has_dirty_line(File* file)
+{
 	file->has_dirty_line = 1;
 }
 
-u32string* file_get_line_text(File* file, size_t y) {
+u32string* file_get_line_text(File* file, size_t y)
+{
 	Line* line = vector_get(&file->lines, y);
 	return &line->text;
 }
 
-const u32string* file_get_line_text_const(const File* file, size_t y) {
+const u32string* file_get_line_text_const(const File* file, size_t y)
+{
 	const Line* line = vector_get_const(&file->lines, y);
-	return (const u32string*) &line->text;
+	return (const u32string*)&line->text;
 }
 
-Vector* file_get_line_tokens(File* file, size_t y) {
+Vector* file_get_line_tokens(File* file, size_t y)
+{
 	Line* line = vector_get(&file->lines, y);
 	return &line->tokens;
 }
 
-Line* file_get_line
-(
-	File* file,
-	size_t y
-)
+Line* file_get_line(File* file, size_t y)
 {
 	return vector_get(&file->lines, y);
 }
 
 
-size_t file_num_lines
-(
-	const File* file
-)
+size_t file_num_lines(const File* file)
 {
 	return file->lines.size;
 }
 
-size_t file_size_line
-(
-	const File* file,
-	size_t y
-)
+size_t file_size_line(const File* file, size_t y)
 {
-	const u32string* line = vector_get_const(
-		&file->lines, 
-		y
-	);
+	const u32string* line = vector_get_const(&file->lines, y);
 
 	if (!line) {
 		return 0;
@@ -122,7 +438,8 @@ size_t file_size_line
 	return u32string_size(line);
 }
 
-void file_push(File* file, Line* line) {
+void file_push(File* file, Line* line)
+{
 	if (!file || !line) {
 		return;
 	}
@@ -131,12 +448,7 @@ void file_push(File* file, Line* line) {
 }
 
 // attempts to read exactly n bytes
-static ssize_t readn
-(
-	int fd,
-	void* vptr,
-	size_t n
-)
+static ssize_t readn(int fd, void* vptr, size_t n)
 {
 	size_t nleft;
 	ssize_t nread;
@@ -171,16 +483,16 @@ static ssize_t readn
 }
 
 // open and read a fd
-static uint32_t* read_file
-(
+static uint32_t* read_file(
 	const char* path,
 	ssize_t* size,
 	Result* result,
-	enum ErrorType* error_type
-)
+	enum ErrorType* error_type)
 {
 	assert(path != NULL && "the path passed to read_file is NULL");
-	assert(size != NULL && "the size pointer passed to read_file is NULL");
+	assert(
+		size != NULL &&
+		"the size pointer passed to read_file is NULL");
 
 	enum ErrorType ignored_error_type;
 
@@ -202,10 +514,7 @@ static uint32_t* read_file
 		char reason[512];
 
 		snprintf(
-			reason,
-			sizeof(reason),
-			"read_file: %s", strerror(errno)
-		);
+			reason, sizeof(reason), "read_file: %s", strerror(errno));
 
 		*error_type = type;
 		result_set_error(result, type, reason);
@@ -226,8 +535,7 @@ static uint32_t* read_file
 			reason,
 			sizeof(reason),
 			"read_file: %s",
-			strerror(saved_errno)
-		);
+			strerror(saved_errno));
 
 		*error_type = ERROR_SYS_SEEK;
 		result_set_error(result, ERROR_SYS_SEEK, reason);
@@ -236,7 +544,7 @@ static uint32_t* read_file
 	}
 
 	// file too large
-	if ((uintmax_t) file_size > SIZE_MAX / sizeof(uint32_t)) {
+	if ((uintmax_t)file_size > SIZE_MAX / sizeof(uint32_t)) {
 		close(fd);
 
 		*error_type = ERROR_FILE_TOO_LARGE;
@@ -244,8 +552,7 @@ static uint32_t* read_file
 		result_set_error(
 			result,
 			ERROR_FILE_TOO_LARGE,
-			"read_file: file is too large to load"
-		);
+			"read_file: file is too large to load");
 
 		return NULL;
 	}
@@ -259,16 +566,12 @@ static uint32_t* read_file
 			snprintf(
 				reason,
 				sizeof(reason),
-				"read_file: %s", strerror(saved_errno)
-			);
+				"read_file: %s",
+				strerror(saved_errno));
 
 			*error_type = ERROR_SYS_CLOSE;
 
-			result_set_error(
-				result,
-				ERROR_SYS_CLOSE,
-				reason
-			);
+			result_set_error(result, ERROR_SYS_CLOSE, reason);
 
 			return NULL;
 		}
@@ -289,36 +592,29 @@ static uint32_t* read_file
 		snprintf(
 			reason,
 			sizeof(reason),
-			"read_file: %s", strerror(saved_errno)
-		);
+			"read_file: %s",
+			strerror(saved_errno));
 
 		*error_type = ERROR_SYS_SEEK;
 
-		result_set_error(
-			result,
-			ERROR_SYS_SEEK,
-			reason
-		);
+		result_set_error(result, ERROR_SYS_SEEK, reason);
 
 		return NULL;
 	}
 
-	char* bytes = malloc((size_t) file_size);
+	char* bytes = malloc((size_t)file_size);
 
 	if (!bytes) {
 		close(fd);
 		*error_type = ERROR_MALLOC;
 
 		result_set_error(
-			result,
-			ERROR_MALLOC,
-			"read_file: out of memory"
-		);
+			result, ERROR_MALLOC, "read_file: out of memory");
 
 		return NULL;
 	}
 
-	ssize_t bytes_read = readn(fd, bytes, (size_t) file_size);
+	ssize_t bytes_read = readn(fd, bytes, (size_t)file_size);
 
 	int read_errno = errno;
 	int close_status = close(fd);
@@ -332,16 +628,11 @@ static uint32_t* read_file
 			reason,
 			sizeof(reason),
 			"read_file: %s",
-			strerror(read_errno)
-		);
+			strerror(read_errno));
 
 		*error_type = ERROR_SYS_READ;
 
-		result_set_error(
-			result,
-			ERROR_SYS_READ,
-			reason
-		);
+		result_set_error(result, ERROR_SYS_READ, reason);
 
 		return NULL;
 	}
@@ -353,16 +644,12 @@ static uint32_t* read_file
 		snprintf(
 			reason,
 			sizeof(reason),
-			"read_file: %s", strerror(close_errno)
-		);
+			"read_file: %s",
+			strerror(close_errno));
 
 		*error_type = ERROR_SYS_CLOSE;
 
-		result_set_error(
-			result,
-			ERROR_SYS_CLOSE,
-			reason
-		);
+		result_set_error(result, ERROR_SYS_CLOSE, reason);
 
 		return NULL;
 	}
@@ -374,23 +661,19 @@ static uint32_t* read_file
 		result_set_error(
 			result,
 			ERROR_SYS_READ,
-			"read_file: unexpected end of file while reading"
-		);
+			"read_file: unexpected end of file while reading");
 
 		return NULL;
 	}
 
-	uint32_t* data = malloc((size_t) file_size * sizeof(*data));
+	uint32_t* data = malloc((size_t)file_size * sizeof(*data));
 
 	if (!data) {
 		free(bytes);
 		*error_type = ERROR_MALLOC;
 
 		result_set_error(
-			result,
-			ERROR_MALLOC,
-			"read_file: out of memory"
-		);
+			result, ERROR_MALLOC, "read_file: out of memory");
 
 		return NULL;
 	}
@@ -398,14 +681,13 @@ static uint32_t* read_file
 	size_t byte_offset = 0;
 	size_t codepoint_count = 0;
 
-	while (byte_offset < (size_t) bytes_read) {
+	while (byte_offset < (size_t)bytes_read) {
 		uint32_t codepoint;
 
 		int decoded_bytes = u32_decode(
 			bytes + byte_offset,
-			(size_t) bytes_read - byte_offset,
-			&codepoint
-		);
+			(size_t)bytes_read - byte_offset,
+			&codepoint);
 
 		if (decoded_bytes <= 0) {
 			free(bytes);
@@ -415,26 +697,33 @@ static uint32_t* read_file
 			result_set_error(
 				result,
 				ERROR_INVALID_FILE,
-				"read_file: file contains invalid UTF-8"
-			);
+				"read_file: file contains invalid UTF-8");
 
 			return NULL;
 		}
 
 		data[codepoint_count++] = codepoint;
-		byte_offset += (size_t) decoded_bytes;
+		byte_offset += (size_t)decoded_bytes;
 	}
 
 	free(bytes);
-	*size = (ssize_t) codepoint_count;
+	*size = (ssize_t)codepoint_count;
 
-	uint32_t* resized_data = realloc(
-		data,
-		codepoint_count * sizeof(*data)
-	);
+	// The empty file was handled before allocating, so there is always
+	// at least one code point here. Keep the guard explicit: realloc with
+	// a zero size may free the original allocation and return NULL.
+	if (codepoint_count > 0) {
+		uint32_t* resized_data =
+			realloc(data, codepoint_count * sizeof(*data));
 
-	if (resized_data) {
-		data = resized_data;
+		if (resized_data) {
+			data = resized_data;
+		}
+	}
+
+	else {
+		free(data);
+		data = NULL;
 	}
 
 	result_ok(result);
@@ -443,12 +732,7 @@ static uint32_t* read_file
 }
 
 // creates the lines based on the '\n' present in the file
-static void split_lines
-(
-	File* file,
-	const uint32_t* data,
-	size_t size
-)
+static void split_lines(File* file, const uint32_t* data, size_t size)
 {
 	size_t start = 0;
 
@@ -508,16 +792,13 @@ static void split_lines
 	}
 }
 
-static void file_create_empty
-(
-	File* file,
-	size_t tab_size,
-	int use_spaces
-)
+static void
+file_create_empty(File* file, size_t tab_size, int use_spaces)
 {
 	file_init(file);
 	file->filename = NULL;
-	file->path = NULL;
+	file->relative = NULL;
+	file->absolute = NULL;
 	file->dirty = 1;
 	file->has_dirty_line = 0;
 	file->tab_size = tab_size;
@@ -531,19 +812,13 @@ static void file_create_empty
 
 
 /// --- FILE_OPEN ---
-int file_open
-(
-	File* file,
-	FileOptions* options,
-	Result* result
-)
+int file_open(File* file, FileOptions* options, Result* result)
 {
 	if (!file || !options) {
 		result_set_error(
 			result,
 			ERROR_INVALID_ARGUMENT,
-			"file_open: file or options is NULL"
-		);
+			"file_open: file or options is NULL");
 
 		return EIE_FATAL_ERROR;
 	}
@@ -562,22 +837,11 @@ int file_open
 	ssize_t size = -1;
 	enum ErrorType read_error = ERROR_OK;
 
-	uint32_t* data = read_file(
-		path,
-		&size,
-		result,
-		&read_error
-	);
+	uint32_t* data = read_file(path, &size, result, &read_error);
 
 	if (!data) {
 		if (read_error == ERROR_FILE_DOES_NOT_EXIST) {
-			int fd = open(
-				path,
-				O_CREAT |
-				O_EXCL |
-				O_RDWR,
-				0644
-			);
+			int fd = open(path, O_CREAT | O_EXCL | O_RDWR, 0644);
 
 			if (fd < 0) {
 				char reason[512];
@@ -586,14 +850,12 @@ int file_open
 					reason,
 					sizeof(reason),
 					"file_open: %s",
-					strerror(errno)
-				);
+					strerror(errno));
 
 				result_set_error(
 					result,
-					(errno == ENOENT)
-						? ERROR_FILE_DOES_NOT_EXIST
-						: ERROR_FILE_HANDLE,
+					(errno == ENOENT) ? ERROR_FILE_DOES_NOT_EXIST
+									  : ERROR_FILE_HANDLE,
 					reason);
 
 				return EIE_FATAL_ERROR;
@@ -605,8 +867,11 @@ int file_open
 			}
 
 			file_create_empty(file, tab_size, use_spaces);
-
-			file_set_name(file, path, 0);
+			if (file_set_name(file, path) < 0) {
+				set_file_name_error(result, "file_open");
+				file_free(file);
+				return EIE_FATAL_ERROR;
+			}
 			result_ok(result);
 
 			return EIE_OK;
@@ -614,7 +879,11 @@ int file_open
 
 		if (size == 0) {
 			file_create_empty(file, tab_size, use_spaces);
-			file_set_name(file, path, 0);
+			if (file_set_name(file, path) < 0) {
+				set_file_name_error(result, "file_open");
+				file_free(file);
+				return EIE_FATAL_ERROR;
+			}
 
 			file->dirty = 0; // empty, but already exists
 			result_ok(result);
@@ -631,7 +900,12 @@ int file_open
 	file->tab_size = tab_size;
 	file->use_spaces = use_spaces;
 
-	file_set_name(file, path, 0);
+	if (file_set_name(file, path) < 0) {
+		set_file_name_error(result, "file_open");
+		free(data);
+		file_free(file);
+		return EIE_FATAL_ERROR;
+	}
 
 	split_lines(file, data, size);
 
@@ -643,10 +917,7 @@ int file_open
 }
 
 // convert only indentation spaces
-void file_convert_spaces_to_tabs
-(
-	File* file
-)
+void file_convert_spaces_to_tabs(File* file)
 {
 	size_t tab_size = file->tab_size;
 
@@ -667,7 +938,7 @@ void file_convert_spaces_to_tabs
 			uint32_t c = u32string_char(text, j);
 
 			if (run_len == 0) {
-				run_start =  j;
+				run_start = j;
 			}
 
 			if (c == U' ') {
@@ -685,17 +956,13 @@ void file_convert_spaces_to_tabs
 				}
 
 				u32string_remove_range(
-					text,
-					run_start,
-					run_start + run_len
-				);
+					text, run_start, run_start + run_len);
 
 				u32string_insert_range_raw(
 					text,
 					run_start,
 					u32string_into_ptr_const(&tab),
-					1
-				);
+					1);
 
 				j = run_start;
 
@@ -714,7 +981,8 @@ void file_convert_spaces_to_tabs
 
 
 // convert all tabs
-void file_convert_tabs_to_spaces(File* file) {
+void file_convert_tabs_to_spaces(File* file)
+{
 	size_t tab_size = file->tab_size;
 
 	if (tab_size == 0) {
@@ -744,29 +1012,21 @@ void file_convert_tabs_to_spaces(File* file) {
 
 				size_t quant = tab_size - (screen_x % tab_size);
 
-				u32string_remove_range(
-					text,
-					j,
-					j + 1
-				);
+				u32string_remove_range(text, j, j + 1);
 
 				u32string_insert_range_raw(
 					text,
 					j,
 					u32string_into_ptr_const(&spaces),
-					quant
-				);
+					quant);
 
 				screen_x += quant;
 				j += quant - 1;
 			}
 
 			else {
-				size_t width = char_screen_width(
-					c,
-					screen_x,
-					tab_size
-				);
+				size_t width =
+					char_screen_width(c, screen_x, tab_size);
 
 				screen_x += width;
 			}
@@ -783,32 +1043,22 @@ void file_convert_tabs_to_spaces(File* file) {
 
 
 /// --- FILE_SYNC ---
-int file_sync
-(
-	File* file,
-	Result* result
-)
+int file_sync(File* file, Result* result)
 {
 	result_ok(result);
 
-	if (!file || !file->path) {
+	if (!file || !file->absolute) {
 		result_set_error(
 			result,
 			ERROR_INVALID_ARGUMENT,
-			"file_sync: file or path is NULL"
-		);
+			"file_sync: file or path is NULL");
 
 		return EIE_FATAL_ERROR;
 	}
 
 	ssize_t size = -1;
 
-	uint32_t* data = read_file(
-		file->path,
-		&size,
-		result,
-		NULL
-	);
+	uint32_t* data = read_file(file->absolute, &size, result, NULL);
 
 	if (size < 0) {
 		return EIE_FATAL_ERROR;
@@ -824,7 +1074,7 @@ int file_sync
 	}
 
 	else {
-		split_lines(file, data, (size_t) size);
+		split_lines(file, data, (size_t)size);
 		file->has_dirty_line = 1;
 	}
 
@@ -836,15 +1086,12 @@ int file_sync
 }
 
 // similar to readn
-static int write_all(int fd, const char* data, size_t size) {
+static int write_all(int fd, const char* data, size_t size)
+{
 	size_t written = 0;
 
 	while (written < size) {
-		ssize_t count = write(
-			fd,
-			data + written,
-			size - written
-		);
+		ssize_t count = write(fd, data + written, size - written);
 
 		if (count < 0) {
 			if (errno == EINTR) {
@@ -859,23 +1106,580 @@ static int write_all(int fd, const char* data, size_t size) {
 			return -1;
 		}
 
-		written += (size_t) count;
+		written += (size_t)count;
 	}
 
 	return 0;
 }
 
 
+struct save_failure {
+	int failed;
+	int saved_errno;
+	enum ErrorType type;
+};
+
+/// @brief Records a save failure in @b result
+static int save_error(
+	Result* result,
+	enum ErrorType type,
+	const char* operation,
+	int error)
+{
+	char reason[512];
+
+	snprintf(
+		reason,
+		sizeof(reason),
+		"file_save: %s: %s",
+		operation,
+		strerror(error));
+
+	result_set_error(result, type, reason);
+
+	return EIE_NOT_FATAL_ERROR;
+}
+
+/// @brief Fills @b out with the parent directory of @b path
+static int
+save_parent_path(const char* path, char* out, size_t out_size)
+{
+	const char* slash = strrchr(path, '/');
+
+	if (!slash || !slash[1]) {
+		errno = EINVAL;
+		return -1;
+	}
+
+	size_t length = (slash == path) ? 1 : (size_t)(slash - path);
+
+	if (length + 1 > out_size) {
+		errno = ENAMETOOLONG;
+		return -1;
+	}
+
+	memcpy(out, path, length);
+	out[length] = '\0';
+
+	return 0;
+}
+
+/// @brief Builds a temporary path next to @b path
+///
+/// The temporary name deliberately differs from the final name so
+/// the file-watching layer does not mistake its events for changes
+/// to the file being saved.
+static int
+save_temp_path(const char* path, char* out, size_t out_size)
+{
+	char directory[PATH_MAX_LENGTH];
+	const char* slash = strrchr(path, '/');
+
+	if (!slash || !slash[1]) {
+		errno = EINVAL;
+		return -1;
+	}
+
+	if (save_parent_path(path, directory, sizeof(directory)) < 0) {
+		return -1;
+	}
+
+	int n = snprintf(
+		out,
+		out_size,
+		"%s%s.nytor-%s-XXXXXX",
+		directory,
+		strcmp(directory, "/") == 0 ? "" : "/",
+		slash + 1);
+
+	if (n < 0 || (size_t)n >= out_size) {
+		errno = ENAMETOOLONG;
+		return -1;
+	}
+
+	return 0;
+}
+
+/// @brief Writes every line of @b file to @b fd
+static void
+write_file_lines(File* file, int fd, struct save_failure* failure)
+{
+	for (size_t i = 0; i < file->lines.size; i++) {
+		u32string* line_text = file_get_line_text(file, i);
+		char* text = u32string_into_u8(line_text);
+
+		if (!text) {
+			failure->failed = 1;
+			failure->saved_errno = ENOMEM;
+			failure->type = ERROR_MALLOC;
+
+			return;
+		}
+
+		size_t text_size = strlen(text);
+
+		if (write_all(fd, text, text_size) < 0) {
+			failure->failed = 1;
+			failure->saved_errno = errno;
+			failure->type = ERROR_SYS_WRITE;
+			free(text);
+
+			return;
+		}
+
+		free(text);
+
+		if (i + 1 < file->lines.size && write_all(fd, "\n", 1) < 0) {
+			failure->failed = 1;
+			failure->saved_errno = errno;
+			failure->type = ERROR_SYS_WRITE;
+
+			return;
+		}
+	}
+}
+
+/// @brief Whether an error allows falling back to in-place writing
+static int save_can_fallback(int error)
+{
+	return error == EACCES || error == EPERM || error == EROFS;
+}
+
+/// @brief Whether the filesystem rejects permission changes
+///
+/// Filesystems such as vfat expose fixed permissions and may
+/// refuse fchmod. The in-place path preserves the actual mode.
+static int save_mode_unsupported(int error)
+{
+	return error == EACCES || error == EPERM || error == EINVAL ||
+		error == ENOTSUP || error == EOPNOTSUPP;
+}
+
+/// @brief Whether fsync is unsupported by the filesystem
+static int save_sync_unsupported(int error)
+{
+	return error == EINVAL || error == ENOTSUP || error == EOPNOTSUPP;
+}
+
+/// @brief Maps an errno value to the matching file error type
+static enum ErrorType save_errno_type(int error)
+{
+	return (error == ENOENT || error == ENOTDIR)
+		? ERROR_FILE_DOES_NOT_EXIST
+		: ERROR_FILE_HANDLE;
+}
+
+// Bounds for the best-effort extended-attribute copy. Attributes
+// larger than these are skipped instead of risking huge
+// allocations from a malformed attribute list.
+#define SAVE_XATTR_LIST_MAX (1024 * 1024)
+#define SAVE_XATTR_VALUE_MAX (64 * 1024)
+
+#ifdef __linux__
+/// @brief Copies the extended attributes of @b from to @b to
+///
+/// Best-effort: attributes that cannot be read or written are
+/// skipped and never fail the save. On Linux this also carries
+/// POSIX ACLs, which are stored as system.posix_acl_* xattrs.
+static void save_copy_xattrs(int from, int to)
+{
+	ssize_t list_size = flistxattr(from, NULL, 0);
+
+	if (list_size <= 0 || list_size > SAVE_XATTR_LIST_MAX) {
+		return;
+	}
+
+	char* names = malloc((size_t)list_size);
+
+	if (!names) {
+		return;
+	}
+
+	ssize_t used = flistxattr(from, names, (size_t)list_size);
+
+	if (used < 0) {
+		free(names);
+		return;
+	}
+
+	for (ssize_t offset = 0; offset < used;) {
+		const char* name = names + offset;
+		size_t name_size = strnlen(name, (size_t)(used - offset));
+
+		if (name_size == 0 || offset + (ssize_t)name_size >= used) {
+			break;
+		}
+
+		offset += (ssize_t)name_size + 1;
+
+		ssize_t value_size = fgetxattr(from, name, NULL, 0);
+
+		if (value_size < 0 || value_size > SAVE_XATTR_VALUE_MAX) {
+			continue;
+		}
+
+		char* value = malloc((size_t)value_size + 1);
+
+		if (!value) {
+			continue;
+		}
+
+		ssize_t copied =
+			fgetxattr(from, name, value, (size_t)value_size);
+
+		if (copied == value_size) {
+			(void)fsetxattr(to, name, value, (size_t)copied, 0);
+		}
+
+		free(value);
+	}
+
+	free(names);
+}
+#elif defined(__FreeBSD__)
+#define SAVE_EXTATTR_NAME_MAX 256
+
+/// @brief Copies one extended-attribute namespace
+static void
+save_copy_extattr_namespace(int from, int to, int namespace)
+{
+	ssize_t list_size = extattr_list_fd(from, namespace, NULL, 0);
+
+	if (list_size <= 0 || list_size > SAVE_XATTR_LIST_MAX) {
+		return;
+	}
+
+	char* list = malloc((size_t)list_size);
+
+	if (!list) {
+		return;
+	}
+
+	ssize_t used =
+		extattr_list_fd(from, namespace, list, (size_t)list_size);
+
+	if (used < 0) {
+		free(list);
+		return;
+	}
+
+	for (ssize_t offset = 0; offset < used;) {
+		size_t name_size = (unsigned char)list[offset];
+
+		offset++;
+
+		if (name_size == 0 || name_size >= SAVE_EXTATTR_NAME_MAX ||
+			offset + (ssize_t)name_size > used)
+		{
+			break;
+		}
+
+		char name[SAVE_EXTATTR_NAME_MAX];
+
+		memcpy(name, list + offset, name_size);
+		name[name_size] = '\0';
+		offset += (ssize_t)name_size;
+
+		ssize_t value_size =
+			extattr_get_fd(from, namespace, name, NULL, 0);
+
+		if (value_size < 0 || value_size > SAVE_XATTR_VALUE_MAX) {
+			continue;
+		}
+
+		char* value = malloc((size_t)value_size + 1);
+
+		if (!value) {
+			continue;
+		}
+
+		ssize_t copied = extattr_get_fd(
+			from, namespace, name, value, (size_t)value_size);
+
+		if (copied == value_size) {
+			(void)extattr_set_fd(
+				to, namespace, name, value, (size_t)copied);
+		}
+
+		free(value);
+	}
+
+	free(list);
+}
+
+/// @brief Copies the user and system extended attributes
+static void save_copy_xattrs(int from, int to)
+{
+	save_copy_extattr_namespace(from, to, EXTATTR_NAMESPACE_USER);
+	save_copy_extattr_namespace(from, to, EXTATTR_NAMESPACE_SYSTEM);
+}
+#else
+/// @brief Extended attributes are not copied on this platform
+static void save_copy_xattrs(int from, int to)
+{
+	(void)from;
+	(void)to;
+}
+#endif
+
+/// @brief Copies the original file's extended attributes to @b to
+///
+/// The source is opened by path because only its descriptor is
+/// needed. Failures are ignored: the save itself already succeeds.
+static void save_copy_file_xattrs(const char* path, int to)
+{
+	int from = open(path, O_RDONLY);
+
+	if (from < 0) {
+		return;
+	}
+
+	save_copy_xattrs(from, to);
+	close(from);
+}
+
+/// @brief Best-effort directory sync after a rename
+///
+/// Some filesystems do not support fsync on directories, so
+/// failures are ignored. The file contents were already synced.
+static void save_sync_parent(const char* path)
+{
+	char directory[PATH_MAX_LENGTH];
+
+	if (save_parent_path(path, directory, sizeof(directory)) < 0) {
+		return;
+	}
+
+	int fd = open(directory, O_RDONLY | O_DIRECTORY);
+
+	if (fd < 0) {
+		return;
+	}
+
+	(void)fsync(fd);
+	close(fd);
+}
+
+/// @brief Writes the whole file through a temporary and a rename
+///
+/// When the temporary cannot be created or renamed because of
+/// permissions, @b fallback is set and the caller may retry the
+/// legacy in-place write. Any other failure leaves the original
+/// file untouched.
+///
+/// @note This is a best-effort implementation
+static int file_save_atomic(
+	File* file,
+	const struct stat* existing,
+	Result* result,
+	int* fallback)
+{
+	// The temporary adds a fixed prefix and suffix to the target's
+	// basename, so allow a small margin beyond the project's path limit.
+	char temp[PATH_MAX_LENGTH + 32];
+	int fd = -1;
+	int temp_ready = 0;
+	enum ErrorType type = ERROR_FILE_HANDLE;
+	const char* operation;
+	int saved_errno = 0;
+
+	*fallback = 0;
+
+	if (save_temp_path(file->absolute, temp, sizeof(temp)) < 0) {
+		saved_errno = errno;
+
+		// A target too long for the temporary name still fits
+		// the filesystem; keep it writable through the in-place
+		// path instead of rejecting the save.
+		if (saved_errno == ENAMETOOLONG) {
+			*fallback = 1;
+
+			return EIE_NOT_FATAL_ERROR;
+		}
+
+		return save_error(
+			result, ERROR_FILE_HANDLE, "temporary path", saved_errno);
+	}
+
+	fd = mkstemp(temp);
+
+	if (fd < 0) {
+		saved_errno = errno;
+
+		if (save_can_fallback(saved_errno)) {
+			*fallback = 1;
+
+			return EIE_NOT_FATAL_ERROR;
+		}
+
+		return save_error(
+			result,
+			save_errno_type(saved_errno),
+			"create temporary file",
+			saved_errno);
+	}
+
+	temp_ready = 1;
+
+	// Try to preserve ownership first: fchown may clear the
+	// set-user-ID and set-group-ID bits, which fchmod restores below.
+	if (existing) {
+		(void)fchown(fd, existing->st_uid, existing->st_gid);
+	}
+
+	mode_t mode;
+
+	if (existing) {
+		mode = existing->st_mode & 07777;
+	}
+
+	else {
+		// mkstemp creates the file with 0600. Replicate the
+		// mode open(..., 0644) would have produced under umask.
+		mode_t mask = umask(0);
+		umask(mask);
+		mode = 0644 & ~mask;
+	}
+
+	if (fchmod(fd, mode) < 0) {
+		saved_errno = errno;
+		operation = "set permissions";
+
+		if (save_mode_unsupported(saved_errno)) {
+			*fallback = 1;
+		}
+
+		goto cleanup;
+	}
+
+	struct save_failure failure = {0};
+
+	write_file_lines(file, fd, &failure);
+
+	if (failure.failed) {
+		saved_errno = failure.saved_errno;
+		type = failure.type;
+		operation = "write";
+
+		goto cleanup;
+	}
+
+	// Extended attributes are copied after fchmod because on Linux
+	// POSIX ACLs are xattrs and the mode change may otherwise
+	// overwrite them. The copy is best-effort and never fails a
+	// save; the original file is only read here.
+	save_copy_file_xattrs(file->absolute, fd);
+
+	if (fsync(fd) < 0) {
+		saved_errno = errno;
+
+		if (!save_sync_unsupported(saved_errno)) {
+			type = ERROR_SYS_WRITE;
+			operation = "fsync";
+
+			goto cleanup;
+		}
+	}
+
+	if (close(fd) < 0) {
+		saved_errno = errno;
+		fd = -1;
+		type = ERROR_SYS_CLOSE;
+		operation = "close";
+
+		goto cleanup;
+	}
+
+	fd = -1;
+
+	if (rename(temp, file->absolute) < 0) {
+		saved_errno = errno;
+		type = ERROR_SYS_WRITE;
+		operation = "rename";
+
+		if (save_can_fallback(saved_errno)) {
+			*fallback = 1;
+		}
+
+		goto cleanup;
+	}
+
+	save_sync_parent(file->absolute);
+
+	return EIE_OK;
+
+cleanup:
+	if (fd >= 0) {
+		close(fd);
+	}
+
+	if (temp_ready) {
+		unlink(temp);
+	}
+
+	if (*fallback) {
+		return EIE_NOT_FATAL_ERROR;
+	}
+
+	return save_error(result, type, operation, saved_errno);
+}
+
+/// @brief Legacy in-place write
+///
+/// Used for non-regular files and when the atomic path cannot
+/// create or rename its temporary because of permissions.
+static int file_save_in_place(File* file, Result* result)
+{
+	int fd = open(file->absolute, O_WRONLY | O_TRUNC | O_CREAT, 0644);
+
+	if (fd < 0) {
+		int saved_errno = errno;
+
+		enum ErrorType type = (saved_errno == ENOENT)
+			? ERROR_FILE_DOES_NOT_EXIST
+			: ERROR_FILE_HANDLE;
+
+		char reason[512];
+
+		snprintf(
+			reason,
+			sizeof(reason),
+			"file_save: %s",
+			strerror(saved_errno));
+
+		result_set_error(result, type, reason);
+
+		return EIE_NOT_FATAL_ERROR;
+	}
+
+	struct save_failure failure = {0};
+
+	write_file_lines(file, fd, &failure);
+
+	if (close(fd) < 0 && !failure.failed) {
+		failure.failed = 1;
+		failure.saved_errno = errno;
+		failure.type = ERROR_SYS_CLOSE;
+	}
+
+	if (failure.failed) {
+		return save_error(
+			result, failure.type, "write", failure.saved_errno);
+	}
+
+	return EIE_OK;
+}
+
 // save or create a file
-int file_save(File* file, Result* result) {
+int file_save(File* file, Result* result)
+{
 	result_ok(result);
 
-	if (!file || !file->path) {
+	if (!file || !file->absolute) {
 		result_set_error(
 			result,
 			ERROR_INVALID_ARGUMENT,
-			"file_save: file or path is NULL"
-		);
+			"file_save: file or path is NULL");
 
 		return EIE_FATAL_ERROR;
 	}
@@ -884,106 +1688,47 @@ int file_save(File* file, Result* result) {
 		return EIE_NOT_AN_ERROR;
 	}
 
-	int fd = open(
-		file->path,
-		O_WRONLY |
-		O_TRUNC |
-		O_CREAT,
-		0644
-	);
+	struct stat existing;
+	int has_existing = 0;
 
-	if (fd < 0) {
-		int saved_errno = errno;
-		char reason[512];
-
-		enum ErrorType type = (saved_errno == ENOENT)
-			? ERROR_FILE_DOES_NOT_EXIST
-			: ERROR_FILE_HANDLE;
-
-		snprintf(
-			reason,
-			sizeof(reason),
-			"file_save: %s", strerror(saved_errno)
-		);
-
-		result_set_error(result, type, reason);
-
-		return EIE_NOT_FATAL_ERROR;
+	if (stat(file->absolute, &existing) == 0) {
+		has_existing = 1;
 	}
 
-	int write_failed = 0;
-	int saved_errno = 0;
-	enum ErrorType failure_type = ERROR_SYS_WRITE;
-
-	for (size_t i = 0; i < file->lines.size; i++) {
-		u32string* line_text = file_get_line_text(file, i);
-		char* text = u32string_into_u8(line_text);
-
-		if (!text) {
-			write_failed = 1;
-			saved_errno = ENOMEM;
-			break;
-		}
-
-		size_t text_size = strlen(text);
-
-		if (write_all(fd, text, text_size) < 0) {
-			write_failed = 1;
-			saved_errno = errno;
-			free(text);
-			break;
-		}
-
-		free(text);
-
-		if (i + 1 < file->lines.size &&
-			write_all(fd, "\n", 1) < 0)
-		{
-			write_failed = 1;
-			saved_errno = errno;
-
-			break;
-		}
+	else if (errno != ENOENT) {
+		return save_error(result, ERROR_FILE_HANDLE, "stat", errno);
 	}
 
-	if (close(fd) < 0 && !write_failed) {
-		write_failed = 1;
-		saved_errno = errno;
-		failure_type = ERROR_SYS_CLOSE;
+	// Replacing a device, FIFO or directory with a regular file
+	// would be destructive, so those keep the in-place path.
+	if (has_existing && !S_ISREG(existing.st_mode)) {
+		return file_save_in_place(file, result);
 	}
 
-	if (write_failed) {
-		char reason[512];
+	int fallback = 0;
+	int ret = file_save_atomic(
+		file, has_existing ? &existing : NULL, result, &fallback);
 
-		enum ErrorType type = (saved_errno == ENOMEM)
-			? ERROR_MALLOC
-			: failure_type;
+	if (ret == EIE_OK) {
+		file->dirty = 0;
+		result_ok(result);
 
-		const char* detail = (saved_errno == ENOMEM)
-			? "out of memory"
-			: strerror(saved_errno);
-
-		snprintf(
-			reason,
-			sizeof(reason),
-			"file_save: %s",
-			detail
-		);
-
-		result_set_error(result, type, reason);
-
-		return EIE_NOT_FATAL_ERROR;
+		return EIE_OK;
 	}
 
-	file->dirty = 0;
-	result_ok(result);
+	if (fallback) {
+		result_ok(result);
 
-	return EIE_OK;
+		return file_save_in_place(file, result);
+	}
+
+	return ret;
 }
 
 
 /// --- FILE_CREATE_TOKENS ---
-void file_create_tokens(File* file, struct lexer* lexer) {
+void file_create_tokens(File* file, struct lexer* lexer)
+{
 	if (!file || !lexer) {
 		return;
 	}
@@ -1016,7 +1761,8 @@ void file_create_tokens(File* file, struct lexer* lexer) {
 }
 
 
-void file_destroy_tokens(File* file) {
+void file_destroy_tokens(File* file)
+{
 	for (size_t i = 0; i < file->lines.size; i++) {
 		Line* line = vector_get(&file->lines, i);
 
@@ -1025,11 +1771,7 @@ void file_destroy_tokens(File* file) {
 	}
 }
 
-static enum lex_state get_state_before
-(
-	File* file,
-	size_t first_dirty
-)
+static enum lex_state get_state_before(File* file, size_t first_dirty)
 {
 	if (first_dirty == 0) {
 		return LEX_STATE_NORMAL;
@@ -1042,13 +1784,8 @@ static enum lex_state get_state_before
 
 
 /// --- FILE_RECALCULATE_TOKENS ---
-void file_recalculate_tokens
-(
-	File* file,
-	struct lexer* lexer,
-	ssize_t* start,
-	ssize_t* end
-)
+void file_recalculate_tokens(
+	File* file, struct lexer* lexer, ssize_t* start, ssize_t* end)
 {
 	if (!file || !lexer) {
 		return;
@@ -1059,14 +1796,17 @@ void file_recalculate_tokens
 	}
 
 	ssize_t first_dirty = -1;
+	ssize_t last_dirty = -1;
 
 	for (size_t i = 0; i < file->lines.size; i++) {
 		Line* line = file_get_line(file, i);
 
 		if (line->dirty) {
-			first_dirty = i;
+			if (first_dirty < 0) {
+				first_dirty = i;
+			}
 
-			break;
+			last_dirty = i;
 		}
 	}
 
@@ -1321,11 +2061,9 @@ void file_recalculate_tokens
 
 	2) a File having a count of dirty lines
 
-	3) in the replace function, upon finding the first match,
-	all lines up to the last match will be considered dirty.
-
-	The third one is the easiest to use for now, and it's
-	the one i'll use 🤏
+	The recalculation loop must not stop at an unchanged line
+	when a later line is already dirty. It now records the last
+	dirty line and only applies the stop condition after reaching it.
 	*/
 
 	if (start) {
@@ -1362,7 +2100,7 @@ void file_recalculate_tokens
 			state = line->state_out;
 
 			// stop condition
-			if (!dirty &&
+			if (i >= (size_t)last_dirty && !dirty &&
 				old_in == line->state_in &&
 				old_out == line->state_out)
 			{
@@ -1386,12 +2124,7 @@ void file_recalculate_tokens
 
 
 /// --- FILE_INSERT_CHAR ---
-int file_insert_char
-(
-	File* file,
-	const Position pos,
-	uint32_t c
-)
+int file_insert_char(File* file, const Position pos, uint32_t c)
 {
 	Line* line = vector_get(&file->lines, pos.y);
 
@@ -1408,11 +2141,7 @@ int file_insert_char
 
 
 /// --- FILE_DELETE_CHAR ---
-int file_delete_char
-(
-	File* file,
-	const Position pos
-)
+int file_delete_char(File* file, const Position pos)
 {
 	if (pos.x == 0) {
 		return EIE_NOT_AN_ERROR;
@@ -1434,36 +2163,80 @@ int file_delete_char
 
 
 /// --- FILE_INSERT_NEWLINE ---
-int file_insert_newline
-(
-	File* file,
-	const Position pos,
-	Result* result
-)
+int file_insert_newline(
+	File* file, const Position pos, Result* result)
 {
 	result_ok(result);
 
-	Line* line = vector_get(&file->lines, pos.y);
-	u32string* line_text = &line->text;
-
-	size_t tail_size = u32string_size(line_text) - pos.x;
-
-	// tail = new line
-	uint32_t* tail_text = (tail_size > 0)
-		? malloc(tail_size * sizeof(*tail_text))
-		: NULL;
-
-	if (tail_size > 0 && !tail_text) {
+	if (!file) {
 		result_set_error(
 			result,
-			ERROR_MALLOC,
-			"file_insert_newline: tail_text is invalid"
-		);
+			ERROR_NULL_POINTER,
+			"file_insert_newline: file is a null pointer");
+
+		return EIE_FATAL_ERROR;
+	}
+
+	if (pos.y >= file->lines.size) {
+		result_set_error(
+			result,
+			ERROR_INDEX_OUT_OF_BOUNDS,
+			"file_insert_newline: line is outside the file");
 
 		return EIE_NOT_FATAL_ERROR;
 	}
 
+	Line* line = vector_get(&file->lines, pos.y);
+
+	if (!line) {
+		result_set_error(
+			result,
+			ERROR_NULL_POINTER,
+			"file_insert_newline: line is a null pointer");
+
+		return EIE_NOT_FATAL_ERROR;
+	}
+
+	u32string* line_text = &line->text;
+	size_t line_size = u32string_size(line_text);
+
+	if (pos.x > line_size) {
+		result_set_error(
+			result,
+			ERROR_INDEX_OUT_OF_BOUNDS,
+			"file_insert_newline: column is outside the line");
+
+		return EIE_NOT_FATAL_ERROR;
+	}
+
+	// tail = new line
+	size_t tail_size = line_size - pos.x;
+	size_t tail_allocation;
+
+	if (checked_u32_allocation_size(tail_size, &tail_allocation) < 0)
+	{
+		result_set_error(
+			result,
+			ERROR_FILE_TOO_LARGE,
+			"file_insert_newline: new line is too large");
+
+		return EIE_NOT_FATAL_ERROR;
+	}
+
+	uint32_t* tail_text = NULL;
+
 	if (tail_size > 0) {
+		tail_text = malloc(tail_allocation);
+
+		if (!tail_text) {
+			result_set_error(
+				result,
+				ERROR_MALLOC,
+				"file_insert_newline: tail_text is invalid");
+
+			return EIE_NOT_FATAL_ERROR;
+		}
+
 		memcpy(
 			tail_text,
 			u32string_into_ptr_const(line_text) + pos.x,
@@ -1475,23 +2248,36 @@ int file_insert_newline
 
 	// head = original line
 	size_t head_size = pos.x;
-	uint32_t* head_text = (head_size > 0)
-		? malloc(head_size * sizeof(*head_text))
-		: NULL;
+	size_t head_allocation;
 
-	if (head_size > 0 && !head_text) {
+	if (checked_u32_allocation_size(head_size, &head_allocation) < 0)
+	{
 		result_set_error(
 			result,
-			ERROR_MALLOC,
-			"file_insert_newline: head_text is invalid"
-		);
+			ERROR_FILE_TOO_LARGE,
+			"file_insert_newline: original line is too large");
 
 		line_free(&new_line);
 
 		return EIE_NOT_FATAL_ERROR;
 	}
 
+	uint32_t* head_text = NULL;
+
 	if (head_size > 0) {
+		head_text = malloc(head_allocation);
+
+		if (!head_text) {
+			result_set_error(
+				result,
+				ERROR_MALLOC,
+				"file_insert_newline: head_text is invalid");
+
+			line_free(&new_line);
+
+			return EIE_NOT_FATAL_ERROR;
+		}
+
 		memcpy(
 			head_text,
 			u32string_into_ptr_const(line_text),
@@ -1513,12 +2299,7 @@ int file_insert_newline
 
 
 /// --- FILE_MERGE_LINES ---
-int file_merge_lines
-(
-	File* file,
-	size_t y,
-	Result* result
-)
+int file_merge_lines(File* file, size_t y, Result* result)
 {
 	result_ok(result);
 
@@ -1526,10 +2307,9 @@ int file_merge_lines
 		result_set_error(
 			result,
 			ERROR_INDEX_OUT_OF_BOUNDS,
-			"file_merge_lines: index out of bounds"
-		);
+			"file_merge_lines: index out of bounds");
 
-		return EIE_NOT_FATAL_ERROR;		
+		return EIE_NOT_FATAL_ERROR;
 	}
 
 	Line* prev_line = vector_get(&file->lines, y - 1);
@@ -1539,42 +2319,54 @@ int file_merge_lines
 	u32string* curr = file_get_line_text(file, y);
 
 	size_t curr_size = u32string_size(curr);
-	size_t new_size = old_prev_size + curr_size;
-	uint32_t* new_text = (new_size > 0)
-		? malloc(new_size * sizeof(*new_text))
-		: NULL;
-
-	if (new_size > 0 && !new_text) {
+	size_t new_size;
+	size_t allocation_size;
+	if (checked_size_add(old_prev_size, curr_size, &new_size) < 0 ||
+		checked_u32_allocation_size(new_size, &allocation_size) < 0)
+	{
 		result_set_error(
 			result,
-			ERROR_MALLOC,
-			"file_merge_lines: new_text is invalid"
-		);
-
+			ERROR_FILE_TOO_LARGE,
+			"file_merge_lines: merged line is too large");
 		return EIE_NOT_FATAL_ERROR;
 	}
 
-	if (old_prev_size > 0) {
-		memcpy(
-			new_text,
-			u32string_into_ptr_const(prev_text),
-			old_prev_size * sizeof(*new_text));
-	}
+	uint32_t* new_text = NULL;
 
-	if (curr_size > 0) {
-		memcpy(
-			new_text + old_prev_size,
-			u32string_into_ptr_const(curr),
-			curr_size * sizeof(*new_text));
+	if (new_size > 0) {
+		new_text = malloc(allocation_size);
+
+		if (!new_text) {
+			result_set_error(
+				result,
+				ERROR_MALLOC,
+				"file_merge_lines: new_text is invalid");
+
+			return EIE_NOT_FATAL_ERROR;
+		}
+
+		if (old_prev_size > 0) {
+			memcpy(
+				new_text,
+				u32string_into_ptr_const(prev_text),
+				old_prev_size * sizeof(*new_text));
+		}
+
+		if (curr_size > 0) {
+			memcpy(
+				new_text + old_prev_size,
+				u32string_into_ptr_const(curr),
+				curr_size * sizeof(*new_text));
+		}
 	}
 
 	u32string_replace_text_raw(prev_text, new_text, new_size);
 
-	vector_remove_and_destroy(&file->lines, y);
-
 	file->dirty = 1;
 	file->has_dirty_line = 1;
 	prev_line->dirty = 1;
+
+	vector_remove_and_destroy(&file->lines, y);
 
 	result_ok(result);
 
@@ -1583,12 +2375,7 @@ int file_merge_lines
 
 
 /// --- FILE_INDENT_CHAR ---
-int file_indent_a_line
-(
-	File* file,
-	size_t y,
-	Result* result
-)
+int file_indent_a_line(File* file, size_t y, Result* result)
 {
 	result_ok(result);
 
@@ -1598,32 +2385,44 @@ int file_indent_a_line
 	size_t tab_size = (file->use_spaces) ? file->tab_size : 1;
 
 	size_t size = u32string_size(line_text);
-	size_t new_size = tab_size + size;
-	uint32_t* new_text = (new_size > 0)
-		? malloc(new_size * sizeof(*new_text))
-		: NULL;
-
-	if (new_size > 0 && !new_text) {
+	size_t new_size;
+	size_t allocation_size;
+	if (checked_size_add(tab_size, size, &new_size) < 0 ||
+		checked_u32_allocation_size(new_size, &allocation_size) < 0)
+	{
 		result_set_error(
 			result,
-			ERROR_MALLOC,
-			"file_indent_a_line: new_text is a null pointer"
-		);
-
+			ERROR_FILE_TOO_LARGE,
+			"file_indent_a_line: indented line is too large");
 		return EIE_NOT_FATAL_ERROR;
 	}
 
-	uint32_t c = (file->use_spaces) ? U' ' : U'\t';
+	uint32_t* new_text = NULL;
 
-	for (size_t i = 0; i < tab_size; i++) {
-		new_text[i] = c;
-	}
+	if (new_size > 0) {
+		new_text = malloc(allocation_size);
 
-	if (size > 0) {
-		memcpy(
-			new_text + tab_size,
-			u32string_into_ptr_const(line_text),
-			size * sizeof(*new_text));
+		if (!new_text) {
+			result_set_error(
+				result,
+				ERROR_MALLOC,
+				"file_indent_a_line: new_text is a null pointer");
+
+			return EIE_NOT_FATAL_ERROR;
+		}
+
+		uint32_t c = (file->use_spaces) ? U' ' : U'\t';
+
+		for (size_t i = 0; i < tab_size; i++) {
+			new_text[i] = c;
+		}
+
+		if (size > 0) {
+			memcpy(
+				new_text + tab_size,
+				u32string_into_ptr_const(line_text),
+				size * sizeof(*new_text));
+		}
 	}
 
 	u32string_replace_text_raw(line_text, new_text, new_size);
@@ -1639,12 +2438,7 @@ int file_indent_a_line
 
 
 /// --- FILE_INDENT_SELECTION ---
-int file_indent_selection
-(
-	File* file,
-	Selection* sel,
-	Result* result
-)
+int file_indent_selection(File* file, Selection* sel, Result* result)
 {
 	result_ok(result);
 
@@ -1656,10 +2450,7 @@ int file_indent_selection
 	selection_normalize(sel, &a, &b);
 
 	for (size_t i = a.y; i < b.y + 1; i++) {
-		ret = file_indent_a_line(
-			file,
-			i,
-			result);
+		ret = file_indent_a_line(file, i, result);
 
 		if (ret < 0) {
 			return EIE_FATAL_ERROR;
@@ -1669,11 +2460,8 @@ int file_indent_selection
 	a.x += tab_size;
 	b.x += tab_size;
 
-	if (selection_start_before_end(sel))
-	{
-		sel->start.x = (sel->start.x == 0)
-			? 0
-			: a.x;
+	if (selection_start_before_end(sel)) {
+		sel->start.x = (sel->start.x == 0) ? 0 : a.x;
 
 		sel->start.y = a.y;
 		sel->end = b;
@@ -1681,8 +2469,7 @@ int file_indent_selection
 
 	else {
 		sel->start = b;
-		sel->end.x = (sel->end.x == 0) ?
-			0: a.x;
+		sel->end.x = (sel->end.x == 0) ? 0 : a.x;
 		sel->end.y = a.y;
 	}
 
@@ -1691,12 +2478,7 @@ int file_indent_selection
 
 
 /// --- FILE_UNINDENT_LINE ---
-int file_unindent_a_line
-(
-	File* file,
-	size_t y,
-	Result* result
-)
+int file_unindent_a_line(File* file, size_t y, Result* result)
 {
 	result_ok(result);
 
@@ -1711,37 +2493,50 @@ int file_unindent_a_line
 		return EIE_NOT_AN_ERROR;
 	}
 
-	size_t remaining_indent = (indent >= tab_size) ?
-		(indent - tab_size) : 0;
+	size_t remaining_indent =
+		(indent >= tab_size) ? (indent - tab_size) : 0;
 
 	size_t size = u32string_size(line_text);
 	size_t new_size = size - indent + remaining_indent;
-	uint32_t* new_text = (new_size > 0)
-		? malloc(new_size * sizeof(*new_text))
-		: NULL;
+	size_t allocation_size;
 
-	if (new_size > 0 && !new_text) {
+	if (checked_u32_allocation_size(new_size, &allocation_size) < 0) {
 		result_set_error(
 			result,
-			ERROR_MALLOC,
-			"file_unindent_a_line: new_text is a null pointer"
-		);
+			ERROR_FILE_TOO_LARGE,
+			"file_unindent_a_line: line is too large");
 
 		return EIE_NOT_FATAL_ERROR;
 	}
 
-	for (size_t i = 0; i < remaining_indent; i++) {
-		new_text[i] = c;
+	uint32_t* new_text = NULL;
+
+	if (new_size > 0) {
+		new_text = malloc(allocation_size);
+
+		if (!new_text) {
+			result_set_error(
+				result,
+				ERROR_MALLOC,
+				"file_unindent_a_line: new_text is a null pointer");
+
+			return EIE_NOT_FATAL_ERROR;
+		}
+
+		for (size_t i = 0; i < remaining_indent; i++) {
+			new_text[i] = c;
+		}
+
+		size_t remaining_size = new_size - remaining_indent;
+
+		if (remaining_size > 0) {
+			memcpy(
+				new_text + remaining_indent,
+				u32string_into_ptr_const(line_text) + indent,
+				remaining_size * sizeof(*new_text));
+		}
 	}
 
-	size_t remaining_size = new_size - remaining_indent;
-	if (remaining_size > 0) {
-		memcpy(
-			new_text + remaining_indent,
-			u32string_into_ptr_const(line_text) + indent,
-			remaining_size * sizeof(*new_text));
-	}
-	
 	u32string_replace_text_raw(line_text, new_text, new_size);
 
 	file->dirty = 1;
@@ -1755,12 +2550,8 @@ int file_unindent_a_line
 
 
 /// --- FILE_UNINDENT_SELECTION---
-int file_unindent_selection
-(
-	File* file,
-	Selection* sel,
-	Result* result
-)
+int file_unindent_selection(
+	File* file, Selection* sel, Result* result)
 {
 	result_ok(result);
 
@@ -1778,36 +2569,22 @@ int file_unindent_selection
 	size_t move_end_sel = 0;
 
 	{
-		u32string* line_text = file_get_line_text(
-			file,
-			a.y);
+		u32string* line_text = file_get_line_text(file, a.y);
 
-		size_t indent = u32string_get_indent(
-			line_text,
-			file->use_spaces);
+		size_t indent =
+			u32string_get_indent(line_text, file->use_spaces);
 
-		move_start_sel = (indent >= tab_size)
-			? tab_size
-			: indent;
+		move_start_sel = (indent >= tab_size) ? tab_size : indent;
 
-		line_text = file_get_line_text(
-			file,
-			b.y);
+		line_text = file_get_line_text(file, b.y);
 
-		indent = u32string_get_indent(
-			line_text,
-			file->use_spaces);
+		indent = u32string_get_indent(line_text, file->use_spaces);
 
-		move_end_sel = (indent >= tab_size)
-			? tab_size
-			: indent;
+		move_end_sel = (indent >= tab_size) ? tab_size : indent;
 	}
-	
+
 	for (size_t i = a.y; i < b.y + 1; i++) {
-		ret = file_unindent_a_line(
-			file,
-			i,
-			result);
+		ret = file_unindent_a_line(file, i, result);
 
 		if (ret < 0) {
 			return EIE_FATAL_ERROR;
@@ -1821,10 +2598,8 @@ int file_unindent_selection
 	a.x -= move_start_sel;
 	b.x -= move_end_sel;
 
-	if (selection_start_before_end(sel))
-	{
-		sel->start.x = (sel->start.x == 0) ?
-			0 : a.x;
+	if (selection_start_before_end(sel)) {
+		sel->start.x = (sel->start.x == 0) ? 0 : a.x;
 		sel->start.y = a.y;
 
 		sel->end = b;
@@ -1833,8 +2608,7 @@ int file_unindent_selection
 	else {
 		sel->start = b;
 
-		sel->end.x = (sel->end.x == 0) ?
-			0: a.x;
+		sel->end.x = (sel->end.x == 0) ? 0 : a.x;
 		sel->end.y = a.y;
 	}
 
@@ -1843,7 +2617,8 @@ int file_unindent_selection
 
 
 /// --- FILE_MOVE_LINE_UP ---
-int file_move_line_up(File* file, size_t y, Result* result) {
+int file_move_line_up(File* file, size_t y, Result* result)
+{
 	result_ok(result);
 
 	if (y == 0) {
@@ -1856,8 +2631,7 @@ int file_move_line_up(File* file, size_t y, Result* result) {
 		result_set_error(
 			result,
 			ERROR_VECTOR,
-			"file_move_line_up: error returned by vector_swap"
-		);
+			"file_move_line_up: error returned by vector_swap");
 
 		return EIE_NOT_FATAL_ERROR;
 	}
@@ -1871,7 +2645,8 @@ int file_move_line_up(File* file, size_t y, Result* result) {
 
 
 /// --- FILE_MOVE_LINE_DOWN ---
-int file_move_line_down(File* file, size_t y, Result* result) {
+int file_move_line_down(File* file, size_t y, Result* result)
+{
 	result_ok(result);
 
 	if (y >= file->lines.size - 1) {
@@ -1884,8 +2659,7 @@ int file_move_line_down(File* file, size_t y, Result* result) {
 		result_set_error(
 			result,
 			ERROR_VECTOR,
-			"file_move_line_down: error returned by vector_swap"
-		);
+			"file_move_line_down: error returned by vector_swap");
 
 		return EIE_NOT_FATAL_ERROR;
 	}
@@ -1899,31 +2673,39 @@ int file_move_line_down(File* file, size_t y, Result* result) {
 
 
 /// --- COMMENT ---
-int file_comment_line
-(
+int file_comment_line(
 	File* file,
 	size_t y,
 	const char* comment_fmt,
-	ssize_t* move_cursor
-)
+	ssize_t* move_cursor)
 {
-	int ret = EIE_OK;
+	if (!file || !comment_fmt) {
+		return EIE_FATAL_ERROR;
+	}
+
+	if (y >= file->lines.size) {
+		return EIE_NOT_FATAL_ERROR;
+	}
+
+	size_t comment_fmt_size = strlen(comment_fmt);
+
+	if (comment_fmt_size == 0) {
+		if (move_cursor) {
+			*move_cursor = 0;
+		}
+
+		return EIE_NOT_AN_ERROR;
+	}
 
 	u32string* line_text = file_get_line_text(file, y);
 
-	// the tokens must change their inner positions
-	file_set_line_dirty(file, y);
+	if (!line_text) {
+		return EIE_NOT_FATAL_ERROR;
+	}
 
-	size_t comment_fmt_size = strlen(comment_fmt);
-	size_t indent = u32string_get_indent(
-		line_text,
-		file->use_spaces);
-
+	size_t indent = u32string_get_indent(line_text, file->use_spaces);
 	int is_comment = u32string_is_comment(
-		line_text,
-		indent,
-		comment_fmt,
-		comment_fmt_size);
+		line_text, indent, comment_fmt, comment_fmt_size);
 
 	u32string u32_comment_fmt = u32string_from(comment_fmt);
 
@@ -1937,49 +2719,58 @@ int file_comment_line
 			comment_fmt_size + 1);
 
 		if (move_cursor) {
-			*move_cursor = comment_fmt_size + 1;
+			*move_cursor = (ssize_t)(comment_fmt_size + 1);
 		}
 	}
 
-	else if (is_comment) {
+	else {
 		ssize_t index = u32string_find(
 			line_text,
 			indent,
 			u32string_size(line_text),
 			&u32_comment_fmt);
 
-		int has_space = u32string_char(
-			line_text,
-			index + comment_fmt_size) ==
-			U' ';
+		if (index < 0) {
+			u32string_free(&u32_comment_fmt);
+
+			if (move_cursor) {
+				*move_cursor = 0;
+			}
+
+			return EIE_NOT_FATAL_ERROR;
+		}
+
+		size_t comment_end = (size_t)index + comment_fmt_size;
+		int has_space = comment_end < u32string_size(line_text) &&
+			u32string_char(line_text, comment_end) == U' ';
 
 		u32string_remove_range(
 			line_text,
-			index,
-			index + comment_fmt_size + has_space);
+			(size_t)index,
+			comment_end + (size_t)has_space);
 
 		if (move_cursor) {
-			*move_cursor = - (comment_fmt_size + has_space);
+			*move_cursor = -((ssize_t)comment_fmt_size + has_space);
 		}
 	}
 
 	u32string_free(&u32_comment_fmt);
 
+	file_set_line_dirty(file, y);
 	file->dirty = 1;
 	file->has_dirty_line = 1;
 
-	return ret;
+	return EIE_OK;
 }
 
 
 // helper for file_comment_selection
-static int all_lines_comment
-(
+static int all_lines_comment(
 	File* file,
-	size_t start, size_t end,
+	size_t start,
+	size_t end,
 	const char* comment_fmt,
-	size_t* smallest_indent
-)
+	size_t* smallest_indent)
 {
 	size_t comment_fmt_size = strlen(comment_fmt);
 	size_t small = 0;
@@ -1993,9 +2784,8 @@ static int all_lines_comment
 			continue;
 		}
 
-		size_t indent = u32string_get_indent(
-			line_text,
-			file->use_spaces);
+		size_t indent =
+			u32string_get_indent(line_text, file->use_spaces);
 
 		if (i == start) {
 			small = indent;
@@ -2008,10 +2798,7 @@ static int all_lines_comment
 		}
 
 		int is_comment = u32string_is_comment(
-			line_text,
-			indent,
-			comment_fmt,
-			comment_fmt_size);
+			line_text, indent, comment_fmt, comment_fmt_size);
 
 		if (!is_comment) {
 			all_lines = 0;
@@ -2025,37 +2812,43 @@ static int all_lines_comment
 	return all_lines;
 }
 
+static int has_space_after_comment(
+	const u32string* line_text, size_t index, size_t comment_fmt_size)
+{
+	size_t comment_end = index + comment_fmt_size;
+
+	return comment_end < u32string_size(line_text) &&
+		u32string_char(line_text, comment_end) == U' ';
+}
+
 // helper for file_comment_selection
 // here, line_text is supposed to be a commented line
-static int space_after_comment
-(
-	File* file,
-	size_t y,
-	size_t comment_fmt_size
-)
+static int
+space_after_comment(File* file, size_t y, size_t comment_fmt_size)
 {
 	u32string* line_text = file_get_line_text(file, y);
 
-	if (u32string_is_empty(line_text)) {
+	if (!line_text || u32string_is_empty(line_text)) {
 		return 0;
 	}
 
-	size_t indent = u32string_get_indent(
-		line_text,
-		file->use_spaces);
+	size_t indent = u32string_get_indent(line_text, file->use_spaces);
 
-	return u32string_char(line_text, indent + comment_fmt_size) == U' ';
+	return has_space_after_comment(
+		line_text, indent, comment_fmt_size);
 }
 
-int file_comment_selection
-(
+int file_comment_selection(
 	File* file,
 	Selection* sel,
 	const char* comment_fmt,
 	size_t cursor_y,
-	ssize_t* move_cursor
-)
+	ssize_t* move_cursor)
 {
+	if (!file || !sel) {
+		return EIE_FATAL_ERROR;
+	}
+
 	if (!comment_fmt || strlen(comment_fmt) == 0) {
 		if (move_cursor) {
 			*move_cursor = 0;
@@ -2064,59 +2857,86 @@ int file_comment_selection
 		return EIE_NOT_FATAL_ERROR;
 	}
 
-	int ret = EIE_OK;
+	if (!sel->active) {
+		if (move_cursor) {
+			*move_cursor = 0;
+		}
 
-	size_t smallest_indent;
+		return EIE_NOT_AN_ERROR;
+	}
 
 	Position a, b;
 	selection_normalize(sel, &a, &b);
 
-	int comment = !all_lines_comment(
-		file,
-		a.y,
-		b.y + 1,
-		comment_fmt,
-		&smallest_indent);
-
-	size_t comment_fmt_size = strlen(comment_fmt);
-
-	if (move_cursor && cursor_y >= a.y && cursor_y <= b.y) {
-		*move_cursor = (comment)
-		? comment_fmt_size + 1
-		: space_after_comment(file, cursor_y, comment_fmt_size)
-			?  -(comment_fmt_size + 1) : -comment_fmt_size;
+	if (a.y >= file->lines.size || b.y >= file->lines.size) {
+		return EIE_NOT_FATAL_ERROR;
 	}
 
-	ssize_t move_start_sel = (comment)
-		? comment_fmt_size + 1
-		: space_after_comment(file, a.y, comment_fmt_size)
-			?  -(comment_fmt_size + 1) : -comment_fmt_size;
+	size_t comment_fmt_size = strlen(comment_fmt);
+	size_t smallest_indent = 0;
 
-	ssize_t move_end_sel = (comment)
-		? comment_fmt_size + 1
-		: space_after_comment(file, b.y, comment_fmt_size)
-			?  -(comment_fmt_size + 1) : -comment_fmt_size;
+	int comment = !all_lines_comment(
+		file, a.y, b.y + 1, comment_fmt, &smallest_indent);
 
+	if (move_cursor && cursor_y >= a.y && cursor_y <= b.y) {
+		int has_space =
+			space_after_comment(file, cursor_y, comment_fmt_size);
+
+		*move_cursor = (comment) ? (ssize_t)comment_fmt_size + 1
+			: has_space			 ? -((ssize_t)comment_fmt_size + 1)
+								 : -((ssize_t)comment_fmt_size);
+	}
+
+	int start_has_space =
+		space_after_comment(file, a.y, comment_fmt_size);
+	int end_has_space =
+		space_after_comment(file, b.y, comment_fmt_size);
+
+	ssize_t move_start_sel = (comment) ? (ssize_t)comment_fmt_size + 1
+		: start_has_space ? -((ssize_t)comment_fmt_size + 1)
+						  : -((ssize_t)comment_fmt_size);
+
+	ssize_t move_end_sel = (comment) ? (ssize_t)comment_fmt_size + 1
+		: end_has_space ? -((ssize_t)comment_fmt_size + 1)
+						: -((ssize_t)comment_fmt_size);
 
 	u32string u32_comment_fmt = u32string_from(comment_fmt);
+	u32string comment_with_space = u32string_from(comment_fmt);
+	u32string_push(&comment_with_space, ' ');
 
 	for (size_t i = a.y; i < b.y + 1; i++) {
 		u32string* line_text = file_get_line_text(file, i);
 
-		if (comment) {
-			u32string_push(&u32_comment_fmt, ' ');
+		if (!line_text) {
+			u32string_free(&u32_comment_fmt);
+			u32string_free(&comment_with_space);
 
-			u32string_insert_range_raw(
-				line_text,
-				smallest_indent,
-				u32string_into_ptr_const(&u32_comment_fmt),
-				comment_fmt_size + 1);
+			return EIE_NOT_FATAL_ERROR;
+		}
+
+		if (comment) {
+			if (u32string_is_empty(line_text)) {
+				// A truly empty line receives only the marker. This keeps
+				// trailing blank lines stable and avoids indexing past the
+				// line when the selection was computed over other lines.
+				u32string_insert_range_raw(
+					line_text,
+					0,
+					u32string_into_ptr_const(&u32_comment_fmt),
+					comment_fmt_size);
+			}
+			else {
+				u32string_insert_range_raw(
+					line_text,
+					smallest_indent,
+					u32string_into_ptr_const(&comment_with_space),
+					comment_fmt_size + 1);
+			}
 		}
 
 		else {
-			size_t indent = u32string_get_indent(
-				line_text,
-				file->use_spaces);
+			size_t indent =
+				u32string_get_indent(line_text, file->use_spaces);
 
 			ssize_t index = u32string_find(
 				line_text,
@@ -2124,44 +2944,58 @@ int file_comment_selection
 				u32string_size(line_text),
 				&u32_comment_fmt);
 
-			int has_space = u32string_char(
-				line_text,
-				index + comment_fmt_size) ==
-				U' ';
+			if (index < 0) {
+				// Empty lines are ignored by the "all lines commented"
+				// check; skip them instead of corrupting state.
+				continue;
+			}
+
+			size_t comment_index = (size_t)index;
+			int has_space = has_space_after_comment(
+				line_text, comment_index, comment_fmt_size);
+			size_t comment_end = comment_index + comment_fmt_size;
 
 			u32string_remove_range(
 				line_text,
-				index,
-				comment_fmt_size + has_space);
+				comment_index,
+				comment_end + (size_t)has_space);
 		}
 
 		file_set_line_dirty(file, i);
 	}
 
 	u32string_free(&u32_comment_fmt);
+	u32string_free(&comment_with_space);
 
 	if (selection_start_before_end(sel)) {
-		sel->start.x += move_start_sel;
-		sel->end.x += move_end_sel;
+		if (sel->start.x > 0 || move_start_sel > 0) {
+			sel->start.x =
+				(size_t)((ssize_t)sel->start.x + move_start_sel);
+		}
+		if (sel->end.x > 0 || move_end_sel > 0) {
+			sel->end.x = (size_t)((ssize_t)sel->end.x + move_end_sel);
+		}
 	}
 
 	else {
-		sel->end.x += move_start_sel;
-		sel->start.x += move_end_sel;
+		if (sel->end.x > 0 || move_start_sel > 0) {
+			sel->end.x =
+				(size_t)((ssize_t)sel->end.x + move_start_sel);
+		}
+		if (sel->start.x > 0 || move_end_sel > 0) {
+			sel->start.x =
+				(size_t)((ssize_t)sel->start.x + move_end_sel);
+		}
 	}
 
 	file->dirty = 1;
 	file->has_dirty_line = 1;
 
-	return ret;
+	return EIE_OK;
 }
 
-static int delete_within_line
-(
-	File* file,
-	Position start,
-	Position end
-)
+static int
+delete_within_line(File* file, Position start, Position end)
 {
 	Line* line = vector_get(&file->lines, start.y);
 
@@ -2181,26 +3015,35 @@ static int delete_within_line
 	}
 
 	size_t new_size = size - (end.x - start.x);
-	uint32_t* new_text = (new_size > 0)
-		? malloc(new_size * sizeof(*new_text))
-		: NULL;
+	size_t allocation_size;
 
-	if (new_size > 0 && !new_text) {
+	if (checked_u32_allocation_size(new_size, &allocation_size) < 0) {
+		errno = EOVERFLOW;
 		return -1;
 	}
 
-	if (start.x > 0) {
-		memcpy(
-			new_text,
-			u32string_into_ptr_const(line_text),
-			start.x * sizeof(*new_text));
-	}
+	uint32_t* new_text = NULL;
 
-	if (size > end.x) {
-		memcpy(
-			new_text + start.x,
-			u32string_into_ptr_const(line_text) + end.x,
-			(size - end.x) * sizeof(*new_text));
+	if (new_size > 0) {
+		new_text = malloc(allocation_size);
+
+		if (!new_text) {
+			return -1;
+		}
+
+		if (start.x > 0) {
+			memcpy(
+				new_text,
+				u32string_into_ptr_const(line_text),
+				start.x * sizeof(*new_text));
+		}
+
+		if (size > end.x) {
+			memcpy(
+				new_text + start.x,
+				u32string_into_ptr_const(line_text) + end.x,
+				(size - end.x) * sizeof(*new_text));
+		}
 	}
 
 	u32string_replace_text_raw(line_text, new_text, new_size);
@@ -2210,13 +3053,10 @@ static int delete_within_line
 	return 0;
 }
 
-static int delete_multiline
-(
-	File* file,
-	Position start,
-	Position end
-)
+static int delete_multiline(File* file, Position start, Position end)
 {
+	errno = 0;
+
 	Line* first_line = vector_get(&file->lines, start.y);
 
 	if (!first_line) {
@@ -2224,7 +3064,7 @@ static int delete_multiline
 	}
 
 	u32string* first = &first_line->text;
-	u32string* last  = file_get_line_text(file, end.y);
+	u32string* last = file_get_line_text(file, end.y);
 
 	if (!first || !last) {
 		return -1;
@@ -2238,58 +3078,67 @@ static int delete_multiline
 	size_t prefix_size = start.x;
 	size_t suffix_size = last_size - end.x;
 
-	size_t new_size = prefix_size + suffix_size;
-	uint32_t* new_text = (new_size > 0)
-		? malloc(new_size * sizeof(*new_text))
-		: NULL;
-
-	if (new_size > 0 && !new_text) {
+	size_t new_size;
+	size_t allocation_size;
+	if (checked_size_add(prefix_size, suffix_size, &new_size) < 0 ||
+		checked_u32_allocation_size(new_size, &allocation_size) < 0)
+	{
+		errno = EOVERFLOW;
 		return -1;
 	}
 
-	if (prefix_size > 0) {
-		memcpy(
-			new_text,
-			u32string_into_ptr_const(first),
-			prefix_size * sizeof(*new_text));
-	}
+	uint32_t* new_text = NULL;
 
-	if (suffix_size > 0) {
-		memcpy(
-			new_text + prefix_size,
-			u32string_into_ptr_const(last) + end.x,
-			suffix_size * sizeof(*new_text));
+	if (new_size > 0) {
+		new_text = malloc(allocation_size);
+
+		if (!new_text) {
+			return -1;
+		}
+
+		if (prefix_size > 0) {
+			memcpy(
+				new_text,
+				u32string_into_ptr_const(first),
+				prefix_size * sizeof(*new_text));
+		}
+
+		if (suffix_size > 0) {
+			memcpy(
+				new_text + prefix_size,
+				u32string_into_ptr_const(last) + end.x,
+				suffix_size * sizeof(*new_text));
+		}
 	}
 
 	u32string_replace_text_raw(first, new_text, new_size);
+
+	first_line->dirty = 1;
 
 	for (size_t y = start.y + 1; y <= end.y; y++) {
 		vector_remove_and_destroy(&file->lines, start.y + 1);
 	}
 
-	first_line->dirty = 1;
-
 	return 0;
 }
 
-int file_delete_selection
-(
-	File* file,
-	Selection* sel,
-	Result* result
-)
+int file_delete_selection(File* file, Selection* sel, Result* result)
 {
 	result_ok(result);
 
 	if (!file) {
-		result_set_error(result, ERROR_NULL_POINTER,
+		result_set_error(
+			result,
+			ERROR_NULL_POINTER,
 			"file_delete_selection: file is a null pointer");
 
 		return EIE_FATAL_ERROR;
 	}
 
 	if (!sel) {
-		result_set_error(result, ERROR_NULL_POINTER,
+		result_set_error(
+			result,
+			ERROR_NULL_POINTER,
 			"file_delete_selection: sel is a null pointer");
 
 		return EIE_FATAL_ERROR;
@@ -2303,8 +3152,11 @@ int file_delete_selection
 	selection_normalize(sel, &a, &b);
 
 	if (a.y >= file->lines.size || b.y >= file->lines.size) {
-		result_set_error(result, ERROR_INDEX_OUT_OF_BOUNDS,
-			"file_delete_selection: selection line is outside the file");
+		result_set_error(
+			result,
+			ERROR_INDEX_OUT_OF_BOUNDS,
+			"file_delete_selection: selection line is outside the "
+			"file");
 		return EIE_FATAL_ERROR;
 	}
 
@@ -2313,8 +3165,11 @@ int file_delete_selection
 	if (a.x > u32string_size(first_line) ||
 		b.x > u32string_size(last_line))
 	{
-		result_set_error(result, ERROR_INDEX_OUT_OF_BOUNDS,
-			"file_delete_selection: selection column is outside the line");
+		result_set_error(
+			result,
+			ERROR_INDEX_OUT_OF_BOUNDS,
+			"file_delete_selection: selection column is outside the "
+			"line");
 		return EIE_FATAL_ERROR;
 	}
 
@@ -2324,7 +3179,9 @@ int file_delete_selection
 
 	if (a.y == b.y) {
 		if (delete_within_line(file, a, b) < 0) {
-			result_set_error(result, ERROR_MALLOC,
+			result_set_error(
+				result,
+				ERROR_MALLOC,
 				"file_delete_selection: out of memory");
 
 			return EIE_NOT_FATAL_ERROR;
@@ -2333,8 +3190,19 @@ int file_delete_selection
 
 	else {
 		if (delete_multiline(file, a, b) < 0) {
-			result_set_error(result, ERROR_MALLOC,
-				"file_delete_selection: out of memory");
+			if (errno == EOVERFLOW) {
+				result_set_error(
+					result,
+					ERROR_FILE_TOO_LARGE,
+					"file_delete_selection: resulting line is too "
+					"large");
+			}
+			else {
+				result_set_error(
+					result,
+					ERROR_MALLOC,
+					"file_delete_selection: out of memory");
+			}
 
 			return EIE_NOT_FATAL_ERROR;
 		}
@@ -2352,19 +3220,20 @@ int file_delete_selection
 
 
 /// --- COPY/PASTE ---
-int file_copy_selection
-(
+int file_copy_selection(
 	const File* file,
 	Clipboard* cb,
 	const Selection* sel,
-	Result* result
-)
+	Result* result)
 {
 	result_ok(result);
 
 	if (!file || !cb || !sel) {
-		result_set_error(result, ERROR_INVALID_ARGUMENT,
-			"file_copy_selection: file, clipboard or selection is NULL");
+		result_set_error(
+			result,
+			ERROR_INVALID_ARGUMENT,
+			"file_copy_selection: file, clipboard or selection is "
+			"NULL");
 		return EIE_FATAL_ERROR;
 	}
 
@@ -2379,71 +3248,113 @@ int file_copy_selection
 		return EIE_NOT_AN_ERROR;
 	}
 
-	cb->linewise = sel->linewise; // not really used
+	if (a.y > b.y || a.y >= file->lines.size ||
+		b.y >= file->lines.size)
+	{
+		result_set_error(
+			result,
+			ERROR_INDEX_OUT_OF_BOUNDS,
+			"file_copy_selection: selection line is outside the "
+			"file");
+		return EIE_NOT_FATAL_ERROR;
+	}
 
 	size_t total_size = 0;
 
 	for (size_t y = a.y; y <= b.y; y++) {
-		const u32string* line_text = file_get_line_text_const(
-			file,
-			y
-		);
+		const u32string* line_text =
+			file_get_line_text_const(file, y);
 
 		if (!line_text) {
-			result_set_error(result, ERROR_NULL_POINTER,
-			"file_copy_selection: line_text is a null pointer");
+			result_set_error(
+				result,
+				ERROR_NULL_POINTER,
+				"file_copy_selection: line_text is a null pointer");
 
 			return EIE_NOT_FATAL_ERROR;
 		}
 
 		size_t start = (y == a.y) ? a.x : 0;
-		size_t end   = (y == b.y) ? b.x : u32string_size(line_text);
+		size_t end = (y == b.y) ? b.x : u32string_size(line_text);
+		size_t line_size = u32string_size(line_text);
+		if (start > end || end > line_size) {
+			result_set_error(
+				result,
+				ERROR_INDEX_OUT_OF_BOUNDS,
+				"file_copy_selection: selection column is outside "
+				"the line");
+			return EIE_NOT_FATAL_ERROR;
+		}
 
-		total_size += (end - start);
+		if (checked_size_add(total_size, end - start, &total_size) <
+			0)
+		{
+			result_set_error(
+				result,
+				ERROR_FILE_TOO_LARGE,
+				"file_copy_selection: selection is too large");
+			return EIE_NOT_FATAL_ERROR;
+		}
 
-		if (y < b.y) total_size += 1;
-	}
-
-	if (cb->linewise) total_size += 1;
-
-	uint32_t* cb_text = (total_size > 0)
-		? malloc(total_size * sizeof(*cb_text))
-		: NULL;
-
-	if (total_size > 0 && !cb_text) {
-		result_set_error(result, ERROR_MALLOC,
-			"file_copy_selection: out of memory");
-
-		return EIE_NOT_FATAL_ERROR;
-	}
-
-	size_t pos = 0;
-
-	for (size_t y = a.y; y <= b.y; y++) {
-		const u32string* line_text = file_get_line_text_const(
-			file,
-			y
-		);
-
-		size_t start = (y == a.y) ? a.x : 0;
-		size_t end   = (y == b.y) ? b.x : u32string_size(line_text);
-
-		size_t size = end - start;
-
-		memcpy(
-			cb_text + pos,
-			u32string_into_ptr_const(line_text) + start,
-			size * sizeof(*cb_text));
-
-		pos += size;
-
-		if (y < b.y) {
-			cb_text[pos++] = U'\n';
+		if (y < b.y &&
+			checked_size_add(total_size, 1, &total_size) < 0)
+		{
+			result_set_error(
+				result,
+				ERROR_FILE_TOO_LARGE,
+				"file_copy_selection: selection is too large");
+			return EIE_NOT_FATAL_ERROR;
 		}
 	}
 
-	if (cb->linewise) {
-		cb_text[pos++] = U'\n';
+	size_t allocation_size;
+	if (checked_u32_allocation_size(total_size, &allocation_size) < 0)
+	{
+		result_set_error(
+			result,
+			ERROR_FILE_TOO_LARGE,
+			"file_copy_selection: selection is too large");
+		return EIE_NOT_FATAL_ERROR;
+	}
+
+	uint32_t* cb_text = NULL;
+
+	if (total_size > 0) {
+		cb_text = malloc(allocation_size);
+
+		if (!cb_text) {
+			result_set_error(
+				result,
+				ERROR_MALLOC,
+				"file_copy_selection: out of memory");
+
+			return EIE_NOT_FATAL_ERROR;
+		}
+
+		size_t pos = 0;
+
+		for (size_t y = a.y; y <= b.y; y++) {
+			const u32string* line_text =
+				file_get_line_text_const(file, y);
+
+			size_t start = (y == a.y) ? a.x : 0;
+			size_t end = (y == b.y) ? b.x : u32string_size(line_text);
+
+			size_t size = end - start;
+
+			if (size > 0) {
+				memcpy(
+					cb_text + pos,
+					u32string_into_ptr_const(line_text) + start,
+					size * sizeof(*cb_text));
+			}
+
+			pos += size;
+
+			if (y < b.y) {
+				cb_text[pos++] = U'\n';
+			}
+		}
 	}
 
 	u32string_replace_text_raw(&cb->text, cb_text, total_size);
@@ -2454,15 +3365,14 @@ int file_copy_selection
 }
 
 static int paste_inline(
-	File* file,
-	const Clipboard* cb,
-	Cursor* c,
-	Result* result
-) {
+	File* file, const Clipboard* cb, Cursor* c, Result* result)
+{
 	Line* line = vector_get(&file->lines, c->pos.y);
 
 	if (!line) {
-		result_set_error(result, ERROR_INDEX_OUT_OF_BOUNDS,
+		result_set_error(
+			result,
+			ERROR_INDEX_OUT_OF_BOUNDS,
 			"paste_inline: cursor line is outside the file");
 		return EIE_NOT_FATAL_ERROR;
 	}
@@ -2481,12 +3391,8 @@ static int paste_inline(
 	return EIE_OK;
 }
 
-static void line_append_or_replace
-(
-	u32string* line,
-	const uint32_t* text,
-	size_t size
-)
+static void line_append_or_replace(
+	u32string* line, const uint32_t* text, size_t size)
 {
 	if (u32string_is_empty(line)) {
 		u32string_replace_text_raw_copy(line, text, size);
@@ -2497,55 +3403,38 @@ static void line_append_or_replace
 	}
 }
 
-static void insert_first_segment
-(
-	File* file,
-	size_t first_index,
-	size_t size,
-	const Clipboard* cb
-)
+static void insert_first_segment(
+	File* file, size_t first_index, size_t size, const Clipboard* cb)
 {
 	Line* prefix = vector_get(&file->lines, first_index);
 
 	u32string* prefix_text = &prefix->text;
 
 	line_append_or_replace(
-		prefix_text,
-		u32string_into_ptr_const(&cb->text),
-		size);
+		prefix_text, u32string_into_ptr_const(&cb->text), size);
 
 	prefix->dirty = 1;
 }
 
-static void insert_middle_segment
-(
+static void insert_middle_segment(
 	File* file,
 	size_t start,
 	size_t index,
 	size_t size,
-	const Clipboard* cb
-)
+	const Clipboard* cb)
 {
 	u32string new_text = u32string_from_raw_copy(
-		u32string_into_ptr_const(&cb->text) + start,
-		size);
+		u32string_into_ptr_const(&cb->text) + start, size);
 
 	Line new_line = line_with_text(new_text);
 	new_line.dirty = 1;
 
-	vector_insert(
-		&file->lines,
-		index,
-		&new_line);
+	vector_insert(&file->lines, index, &new_line);
 }
 
 // helper to append a suffix
-static void append_suffix
-(
-	File* file,
-	u32string* dst,
-	size_t suffix_index
-)
+static void
+append_suffix(File* file, u32string* dst, size_t suffix_index)
 {
 	u32string* suffix = file_get_line_text(file, suffix_index);
 
@@ -2557,14 +3446,12 @@ static void append_suffix
 	}
 }
 
-static void finish_last_line
-(
+static void finish_last_line(
 	File* file,
 	size_t start,
 	size_t last_index,
 	const Clipboard* cb,
-	Cursor* c
-)
+	Cursor* c)
 {
 	size_t clipboard_size = u32string_size(&cb->text);
 
@@ -2573,8 +3460,7 @@ static void finish_last_line
 		size_t size = clipboard_size - start;
 
 		u32string last_text = u32string_from_raw_copy(
-			u32string_into_ptr_const(&cb->text) + start,
-			size);
+			u32string_into_ptr_const(&cb->text) + start, size);
 
 		c->pos.y = last_index + 1;
 		c->pos.x = u32string_size(&last_text);
@@ -2582,15 +3468,9 @@ static void finish_last_line
 		Line last_line = line_with_text(last_text);
 		last_line.dirty = 1;
 
-		append_suffix(
-			file,
-			&last_line.text,
-			last_index + 1);
+		append_suffix(file, &last_line.text, last_index + 1);
 
-		vector_insert(
-			&file->lines,
-			last_index + 1,
-			&last_line);
+		vector_insert(&file->lines, last_index + 1, &last_line);
 
 		vector_remove_and_destroy(&file->lines, last_index + 2);
 	}
@@ -2609,13 +3489,8 @@ static void finish_last_line
 }
 
 
-static int paste_multiline
-(
-	File* file,
-	const Clipboard* cb,
-	Cursor* c,
-	Result* result
-)
+static int paste_multiline(
+	File* file, const Clipboard* cb, Cursor* c, Result* result)
 {
 	size_t clipboard_size = u32string_size(&cb->text);
 	size_t first_line_y = c->pos.y;
@@ -2633,11 +3508,7 @@ static int paste_multiline
 			size_t size = i - start;
 
 			if (first) {
-				insert_first_segment(
-					file,
-					first_line_y,
-					size,
-					cb);
+				insert_first_segment(file, first_line_y, size, cb);
 
 				first = 0;
 			}
@@ -2658,31 +3529,24 @@ static int paste_multiline
 		}
 	}
 
-	finish_last_line(
-		file,
-		start,
-		first_line_y + lines_added,
-		cb,
-		c);
+	finish_last_line(file, start, first_line_y + lines_added, cb, c);
 
 	return EIE_OK;
 }
 
 
 /// --- MONSTER ---
-int file_paste_clipboard
-(
-	File* file,
-	const Clipboard* cb,
-	Cursor* c,
-	Result* result
-)
+int file_paste_clipboard(
+	File* file, const Clipboard* cb, Cursor* c, Result* result)
 {
 	result_ok(result);
 
 	if (!file || !cb || !c) {
-		result_set_error(result, ERROR_INVALID_ARGUMENT,
-			"file_paste_clipboard: file, clipboard or cursor is NULL");
+		result_set_error(
+			result,
+			ERROR_INVALID_ARGUMENT,
+			"file_paste_clipboard: file, clipboard or cursor is "
+			"NULL");
 		return EIE_FATAL_ERROR;
 	}
 
@@ -2721,13 +3585,11 @@ int file_paste_clipboard
 
 
 /// --- SELECT ---
-int file_select_line
-(
+int file_select_line(
 	const File* file,
 	size_t y,
 	Selection* sel,
-	int select_line_selects_next
-)
+	int select_line_selects_next)
 {
 	if (y >= file->lines.size) {
 		return EIE_NOT_FATAL_ERROR;
@@ -2740,21 +3602,16 @@ int file_select_line
 	sel->start.x = 0;
 
 	size_t lines = file->lines.size;
-	int select_after = (select_line_selects_next &&
-		lines > 1 && y < lines - 1);
+	int select_after =
+		(select_line_selects_next && lines > 1 && y < lines - 1);
 
-	sel->end = (select_after)
-		? (Position) { 0, y + 1 }
-		: (Position) { u32string_size(line), y };
+	sel->end = (select_after) ? (Position){0, y + 1}
+							  : (Position){u32string_size(line), y};
 
 	return EIE_OK;
 }
 
-int file_select_all_file
-(
-	const File* file,
-	Selection* sel
-)
+int file_select_all_file(const File* file, Selection* sel)
 {
 	if (file->lines.size == 0) {
 		sel->active = 0;
@@ -2762,9 +3619,8 @@ int file_select_all_file
 		return EIE_NOT_AN_ERROR;
 	}
 
-	const u32string* last_line_text = file_get_line_text_const(
-		file,
-		file->lines.size - 1);
+	const u32string* last_line_text =
+		file_get_line_text_const(file, file->lines.size - 1);
 
 	if (!last_line_text) {
 		return EIE_NOT_FATAL_ERROR;

@@ -12,7 +12,7 @@ CFLAGS += -DNYTOR_VERSION=\"$(VERSION)\" -std=c17
 
 
 # GDB nerds
-CFLAGS_DEBUG := -O2 -Wall -Wextra -Wpedantic -MMD -MP 
+CFLAGS_DEBUG := -O0 -Wall -Wextra -Wpedantic -MMD -MP
 CFLAGS_DEBUG += -g3
 CFLAGS_DEBUG += -DNYTOR_VERSION=\"$(VERSION)\" -std=c17
 
@@ -49,6 +49,8 @@ BIN_DIR := build
 
 PLUGIN_SRC_DIR := plugins/lexers
 PLUGIN_BUILD_DIR := build/plugins/lexers
+CLANG_ANALYSIS_DIR ?= build/clang-analysis
+CLANG_REPORT_DIR ?= build/clang-reports
 
 PLUGIN_SRCS := $(shell find $(PLUGIN_SRC_DIR) -name '*.c')
 PLUGINS := $(patsubst $(PLUGIN_SRC_DIR)/%.c,$(PLUGIN_BUILD_DIR)/%.so,$(PLUGIN_SRCS))
@@ -136,6 +138,36 @@ $(TARGET_TEST_INTEGRATION): $(SRCS)
 
 test-all: test test-integration
 
+# Static analysis. Each compiler pass cleans first so objects built with
+# another compiler or another set of flags are not reused.
+analyze:
+	$(MAKE) -k -j1 analyze-gcc analyze-clang analyze-cppcheck
+
+analyze-gcc:
+	$(MAKE) clean
+	$(MAKE) CC=gcc CFLAGS="$(CFLAGS) -fanalyzer" all plugins
+
+analyze-clang:
+	scan-build --status-bugs --use-cc=clang -o $(CLANG_REPORT_DIR) $(MAKE) \
+		OBJ_DIR=$(CLANG_ANALYSIS_DIR)/obj \
+		BIN_DIR=$(CLANG_ANALYSIS_DIR)/bin \
+		TARGET=$(CLANG_ANALYSIS_DIR)/bin/nyt \
+		PLUGIN_BUILD_DIR=$(CLANG_ANALYSIS_DIR)/plugins \
+		all plugins
+
+analyze-cppcheck:
+	cppcheck --enable=warning,performance,portability \
+		--quiet \
+		--std=c17 \
+		--error-exitcode=1 \
+		--suppress=missingIncludeSystem \
+		--suppress=unusedFunction \
+		--suppress=arrayIndexThenCheck \
+		--suppress=normalCheckLevelMaxBranches \
+		--suppress=checkersReport \
+		-Isrc -Iinclude \
+		src/ plugins/lexers/
+
 plugins: $(PLUGINS)
 
 $(PLUGIN_BUILD_DIR)/%.so: $(PLUGIN_SRC_DIR)/%.c
@@ -194,6 +226,18 @@ deb: sync-version $(TARGET)
 clean:
 	rm -rf $(BIN_DIR) $(TARGET) $(TARGET_DEBUG) $(TARGET_SANITIZE) $(PACKAGE_DIR) $(DEB_PATH) debug.ny
 
+
+
+format-new:
+	scripts/make_format.sh
+
+format:
+	scripts/format.sh include src plugins/lexers
+
+format-check:
+	scripts/check_format.sh include src plugins/lexers
+
+
 # Keep release metadata derived from VERSION above.
 sync-version:
 	sh scripts/sync_version.sh
@@ -208,7 +252,7 @@ freebsd-pkg: sync-version
 docs:
 	doxygen Doxyfile
 
-clean_docs:
+clean-docs:
 	rm -rf docs/
 
 -include $(DEPS)
@@ -216,4 +260,5 @@ clean_docs:
 -include $(DEPS_SANITIZE)
 
 .PHONY: all clean sync-version check-version freebsd-pkg test test-sanitize \
-	test-integration test-all docs clean_docs
+	test-integration test-all analyze analyze-gcc analyze-clang analyze-cppcheck \
+	docs clean-docs format format-check format-new

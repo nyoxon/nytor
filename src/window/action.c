@@ -4,11 +4,12 @@
 #include "window/action.h"
 #include "window/render.h"
 
-void window_cursor_update(Window* w) {
+void window_cursor_update(Window* w)
+{
 	if (w->content.size == 0) {
 		w->cursor.pos = POS_ZERO;
 		w->cursor.preferred_column = 0;
-		w->view = (View) {0};
+		w->view = (View){0};
 		return;
 	}
 
@@ -17,12 +18,15 @@ void window_cursor_update(Window* w) {
 	if (w->cursor.pos.y >= w->content.size) {
 		w->cursor.pos.y = w->content.size - 1;
 	}
-	const u32string* line = vector_get_const(&w->content, w->cursor.pos.y);
+	const u32string* line =
+		vector_get_const(&w->content, w->cursor.pos.y);
 	if (w->cursor.pos.x > u32string_size(line)) {
 		w->cursor.pos.x = u32string_size(line);
 	}
 
-	if (text_rows == 0 || text_cols == 0) return;
+	if (text_rows == 0 || text_cols == 0) {
+		return;
+	}
 	if (w->cursor.pos.y < w->view.row_offset) {
 		w->view.row_offset = w->cursor.pos.y;
 	}
@@ -44,7 +48,9 @@ void window_cursor_update(Window* w) {
 void window_cursor_move(Window* w, Position pos)
 {
 	size_t lines = w->content.size;
-	if (lines == 0) return;
+	if (lines == 0) {
+		return;
+	}
 
 	if (pos.y >= lines) {
 		return;
@@ -61,12 +67,13 @@ void window_cursor_move(Window* w, Position pos)
 	window_cursor_update(w);
 }
 
-void window_move_cursor_right(Window* w) {
-	if (w->content.size == 0) return;
-	const u32string* line = vector_get_const(
-		&w->content,
-		w->cursor.pos.y
-	);
+void window_move_cursor_right(Window* w)
+{
+	if (w->content.size == 0) {
+		return;
+	}
+	const u32string* line =
+		vector_get_const(&w->content, w->cursor.pos.y);
 
 	if (w->cursor.pos.x > u32string_size(line)) {
 		return;
@@ -76,7 +83,8 @@ void window_move_cursor_right(Window* w) {
 	window_cursor_update(w);
 }
 
-void window_move_cursor_left(Window* w) {
+void window_move_cursor_left(Window* w)
+{
 	if (w->cursor.pos.x == 0) {
 		return;
 	}
@@ -85,47 +93,41 @@ void window_move_cursor_left(Window* w) {
 	window_cursor_update(w);
 }
 
-void window_move_cursor_up(Window* w) {
-	if (w->content.size == 0) return;
-	size_t y = (w->cursor.pos.y == 0)
-		? w->content.size - 1
-		: w->cursor.pos.y - 1;
+void window_move_cursor_up(Window* w)
+{
+	if (w->content.size == 0) {
+		return;
+	}
+	size_t y = (w->cursor.pos.y == 0) ? w->content.size - 1
+									  : w->cursor.pos.y - 1;
 
-	const u32string* text = vector_get_const(
-		&w->content,
-		y
-	);
+	const u32string* text = vector_get_const(&w->content, y);
 
 	size_t x = screen_to_file_x(
-		text,
-		w->cursor.preferred_column,
-		w->tab_size
-	);
+		text, w->cursor.preferred_column, w->tab_size);
 
-	window_cursor_move(w, (Position) { x, y });
+	window_cursor_move(w, (Position){x, y});
 }
 
-void window_move_cursor_down(Window* w) {
-	if (w->content.size == 0) return;
+void window_move_cursor_down(Window* w)
+{
+	if (w->content.size == 0) {
+		return;
+	}
 	size_t y = (w->cursor.pos.y == w->content.size - 1)
 		? 0
 		: w->cursor.pos.y + 1;
 
-	const u32string* text = vector_get_const(
-		&w->content,
-		y
-	);
+	const u32string* text = vector_get_const(&w->content, y);
 
 	size_t x = screen_to_file_x(
-		text,
-		w->cursor.preferred_column,
-		w->tab_size
-	);
+		text, w->cursor.preferred_column, w->tab_size);
 
-	window_cursor_move(w, (Position) { x, y } );	
+	window_cursor_move(w, (Position){x, y});
 }
 
-void window_move_cursor_start_line(Window* window) {
+void window_move_cursor_start_line(Window* window)
+{
 	if (window->cursor.pos.x == 0) {
 		return;
 	}
@@ -134,12 +136,13 @@ void window_move_cursor_start_line(Window* window) {
 	window_cursor_update(window);
 }
 
-void window_move_cursor_end_line(Window* window) {
-	if (window->content.size == 0) return;
-	const u32string* text = vector_get_const(
-		&window->content,
-		window->cursor.pos.y
-	);
+void window_move_cursor_end_line(Window* window)
+{
+	if (window->content.size == 0) {
+		return;
+	}
+	const u32string* text =
+		vector_get_const(&window->content, window->cursor.pos.y);
 
 	if (window->cursor.pos.x == u32string_size(text)) {
 		return;
@@ -150,24 +153,27 @@ void window_move_cursor_end_line(Window* window) {
 }
 
 
-void window_scroll_up(Window* w, int follow_scroll) {
+void window_scroll_up(Window* w, int follow_scroll)
+{
 	size_t height = window_height(w);
-	if (w->content.size == 0 || height == 0 || w->view.row_offset == 0) {
+	if (w->content.size == 0 || height == 0 ||
+		w->view.row_offset == 0)
+	{
 		return;
 	}
 
 	w->view.row_offset--;
 
 	if (follow_scroll &&
-		w->cursor.pos.y > w->view.row_offset +
-		height - 1)
+		w->cursor.pos.y > w->view.row_offset + height - 1)
 	{
 		w->cursor.pos.y--;
 		w->cursor.pos.x = 0;
 	}
 }
 
-void window_scroll_down(Window* w, int follow_scroll) {
+void window_scroll_down(Window* w, int follow_scroll)
+{
 	size_t lines = w->content.size;
 	size_t height = window_height(w);
 	if (height == 0 || w->view.row_offset + height >= lines) {
@@ -176,23 +182,24 @@ void window_scroll_down(Window* w, int follow_scroll) {
 
 	w->view.row_offset++;
 
-	if (follow_scroll &&
-		w->cursor.pos.y < w->view.row_offset)
-	{
+	if (follow_scroll && w->cursor.pos.y < w->view.row_offset) {
 		w->cursor.pos.y++;
 		w->cursor.pos.x = 0;
 	}
 }
 
-void window_scroll_right(Window* window, int follow_scroll) {
-	if (window->content.size == 0 || window_width(window) == 0) return;
-	const u32string* text = vector_get_const(
-		&window->content,
-		window->cursor.pos.y
-	);
+void window_scroll_right(Window* window, int follow_scroll)
+{
+	if (window->content.size == 0 || window_width(window) == 0) {
+		return;
+	}
+	const u32string* text =
+		vector_get_const(&window->content, window->cursor.pos.y);
 
-	if (window->view.col_offset >= file_to_screen_x(
-			text, u32string_size(text), window->tab_size)) {
+	if (window->view.col_offset >=
+		file_to_screen_x(
+			text, u32string_size(text), window->tab_size))
+	{
 		return;
 	}
 
@@ -203,7 +210,8 @@ void window_scroll_right(Window* window, int follow_scroll) {
 	}
 }
 
-void window_scroll_left(Window* w, int follow_scroll) {
+void window_scroll_left(Window* w, int follow_scroll)
+{
 	if (w->view.col_offset == 0) {
 		return;
 	}

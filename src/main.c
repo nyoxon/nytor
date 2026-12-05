@@ -15,7 +15,7 @@
 #include "plugins/plugin.h"
 #include "terminal/parser.h"
 
-#define TARGET_FPS 40 			// it's already enough
+#define TARGET_FPS 40 // it's already enough
 
 static int iterations = 0;
 
@@ -28,26 +28,20 @@ static void crash_handler(int sig);
 
 static void install_handlers(void);
 
-static void print_help();
+static void print_help(void);
 
 static uint32_t frame_interval_ms(uint32_t fps);
 
-static int parse_args
-(
-	int argc, 
-	char* argv[],
-	EditorOptions* eoptions
-);
+static int
+parse_args(int argc, char* argv[], EditorOptions* eoptions);
 
-int main(int argc, char* argv[]) {
+int main(int argc, char* argv[])
+{
 	setlocale(LC_ALL, ""); // optional
 
 
 	// --- PARSE CLI ARGUMENTS ---
-	EditorOptions eoptions = {
-		.debug_mode = 0,
-		.start_readonly = 0
-	};
+	EditorOptions eoptions = {.debug_mode = 0, .start_readonly = 0};
 
 	int ret = parse_args(argc, argv, &eoptions);
 
@@ -65,7 +59,6 @@ int main(int argc, char* argv[]) {
 
 	eoptions.filenames = filenames;
 	eoptions.filename_count = argc - optind;
-
 
 
 	// --- EDITOR INIT AND CONFIGURATIONS ---
@@ -89,7 +82,6 @@ int main(int argc, char* argv[]) {
 	result_free(&result);
 
 
-
 	// --- TERMINAL INIT ---
 	activate_terminal();
 	install_handlers();
@@ -98,22 +90,14 @@ int main(int argc, char* argv[]) {
 
 	/// --- POLL INIT ---
 	struct pollfd fds[] = {
-		{
-			.fd = STDIN_FILENO,
-			.events = POLLIN
-		},
-		{
-			.fd = editor.file_watch_fd,
-			.events = POLLIN
-		}
-	};
+		{.fd = STDIN_FILENO, .events = POLLIN},
+		{.fd = editor.file_watch_fd, .events = POLLIN}};
 
 
 	// i don't think using timeout in the poll
 	// when in debug mode is very useful, but whatever
-	int timeout =(editor.debug_mode)
-		? (int) frame_interval_ms(TARGET_FPS)
-		: -1; 
+	int timeout =
+		(editor.debug_mode) ? (int)frame_interval_ms(TARGET_FPS) : -1;
 
 
 	/// --- MAIN LOOOOOOOP ---
@@ -139,8 +123,8 @@ int main(int argc, char* argv[]) {
 			return 0;
 		}
 
-		if (terminal_resized && 
-			update_terminal_size(&editor.tsize) == 0) 
+		if (terminal_resized &&
+			update_terminal_size(&editor.tsize) == 0)
 		{
 			editor_update_size(&editor);
 
@@ -155,16 +139,13 @@ int main(int argc, char* argv[]) {
 		}
 
 
-
 		/// --- FILE WATCH ---
-		if (editor.actual_file->file.filename &&
-			editor_file_changed(editor.actual_file))
+		if (editor_get_actual_file(&editor)->file.filename &&
+			editor_file_changed(editor_get_actual_file(&editor)))
 		{
 			editor_handle_file_change(&editor);
 			need_render = 1;
 		}
-
-
 
 
 		/// --- RENDER ---
@@ -176,13 +157,12 @@ int main(int argc, char* argv[]) {
 		}
 
 
-
 		/// --- POLL ---
 		int ret = poll(fds, 2, timeout);
-		
+
 		// MAYBE: there is a possibility that a typical
 		// race condition could occur in this program:
-		// 
+		//
 		// - the while loop's check passes (running = 1)
 		// - exit_requested = 0
 		// - the program goes through the check for
@@ -206,7 +186,8 @@ int main(int argc, char* argv[]) {
 
 		if (ret > 0) {
 			if (editor.debug_mode) {
-				log_write(&editor.log, "\nITERATION %zu\n", iterations);
+				log_write(
+					&editor.log, "\nITERATION %zu\n", iterations);
 				iterations += 1;
 			}
 
@@ -240,27 +221,31 @@ int main(int argc, char* argv[]) {
 
 // --- AUX FUNCTIONS ---
 
-static void handle_exit_signal(int sig) {
-	(void) sig;
+static void handle_exit_signal(int sig)
+{
+	(void)sig;
 	exit_requested = 1;
 }
 
-static void handle_sigwinch(int sig) {
-	(void) sig;
+static void handle_sigwinch(int sig)
+{
+	(void)sig;
 	terminal_resized = 1;
 }
 
 // this function isn't async-whatever-safe,
 // but it's better than leaving the user's terminal
 // behaving strangely
-static void crash_handler(int sig) {
+static void crash_handler(int sig)
+{
 	deactivate_terminal();
 
 	signal(sig, SIG_DFL);
 	raise(sig);
 }
 
-void install_handlers(void) {
+void install_handlers(void)
+{
 	struct sigaction sa = {0};
 
 	sa.sa_handler = handle_exit_signal;
@@ -285,78 +270,74 @@ void install_handlers(void) {
 	signal(SIGINT, SIG_IGN);
 }
 
-static uint32_t frame_interval_ms(uint32_t fps) {
+static uint32_t frame_interval_ms(uint32_t fps)
+{
 	return (1000 + fps / 2) / fps;
 }
 
-static void print_help(void) {
-    printf(
-        "nytor - terminal text editor\n"
-        "\n"
-        "USAGE\n"
-        "    nyt [OPTIONS] [FILE...]\n"
-        "\n"
-        "OPTIONS\n"
-        "    -h, --help       Print this help message\n"
-        "    -d, --debug      Enable debug mode\n"
-        "    -r, --readonly   Open files in read-only mode\n"
-        "    -v, --version    Print version information\n"
-        "    -c, --config     Open the first available config file\n"
-        "\n"
-        "NOTES\n"
-        "    Options must precede file paths. Arguments appearing\n"
-        "    after a file path are treated as file paths.\n"
-        "\n"
-        "DOCUMENTATION\n"
-        "    man nyt\n"
-        "    https://github.com/nyoxon/nytor\n"
-    );
+static void print_help(void)
+{
+	printf(
+		"nytor - terminal text editor\n"
+		"\n"
+		"USAGE\n"
+		"    nyt [OPTIONS] [FILE...]\n"
+		"\n"
+		"OPTIONS\n"
+		"    -h, --help       Print this help message\n"
+		"    -d, --debug      Enable debug mode\n"
+		"    -r, --readonly   Open files in read-only mode\n"
+		"    -v, --version    Print version information\n"
+		"    -c, --config     Open the first available config file\n"
+		"\n"
+		"NOTES\n"
+		"    Options must precede file paths. Arguments appearing\n"
+		"    after a file path are treated as file paths.\n"
+		"\n"
+		"DOCUMENTATION\n"
+		"    man nyt\n"
+		"    https://github.com/nyoxon/nytor\n");
 }
 
-static int parse_args
-(
-	int argc, 
-	char* argv[],
-	EditorOptions* eoptions
-) 
+static int parse_args(int argc, char* argv[], EditorOptions* eoptions)
 {
 	int opt;
 
 	struct option long_opts[] = {
-		{"debug", 		no_argument, 0, 'd'},
-		{"config",		no_argument, 0, 'c'},
-		{"help", 		no_argument, 0, 'h'},
-		{"version", 	no_argument, 0, 'v'},
-		{"readonly", 	no_argument, 0, 'r'},
+		{"debug", no_argument, 0, 'd'},
+		{"config", no_argument, 0, 'c'},
+		{"help", no_argument, 0, 'h'},
+		{"version", no_argument, 0, 'v'},
+		{"readonly", no_argument, 0, 'r'},
 
-		{0, 0, 0, 0}
-	};
+		{0, 0, 0, 0}};
 
-	while ((opt = getopt_long(argc, argv, "+dcvhr", long_opts, NULL)) > 0) 
+	while ((opt = getopt_long(
+				argc, argv, "+dcvhr", long_opts, NULL)) > 0)
 	{
 		switch (opt) {
-			case 'd':
-				eoptions->debug_mode = 1;
-				break;
+		case 'd':
+			eoptions->debug_mode = 1;
+			break;
 
-			case 'c':
-				eoptions->open_config = 1;
-				break;
+		case 'c':
+			eoptions->open_config = 1;
+			break;
 
-			case 'h':
-				print_help();
-				return 1;
+		case 'h':
+			print_help();
+			return 1;
 
-			case 'v':
-				printf("nytor %s\n", NYTOR_VERSION);
-				return 1;
+		case 'v':
+			printf("nytor %s\n", NYTOR_VERSION);
+			return 1;
 
-			case 'r':
-				eoptions->start_readonly = 1;
-				break;
+		case 'r':
+			eoptions->start_readonly = 1;
+			break;
 
-			default:
-				break;
+		default:
+			break;
 		}
 	}
 

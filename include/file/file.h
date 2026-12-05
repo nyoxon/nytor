@@ -3,8 +3,8 @@
 
 // to read and handle from files
 
-// the idea is to use any signature so that it is not so 
-// complicated or that it is not necessary to 
+// the idea is to use any signature so that it is not so
+// complicated or that it is not necessary to
 // change the editor/editor.h functions if the storage logic changes
 
 #include "file/line.h"
@@ -75,13 +75,16 @@
 // The program uses the EAFP principle to determine whether or not
 // the user can read from the file.
 
-// See editor_handle_attrib_changed() in editor/core/action.c 
+// See editor_handle_attrib_changed() in editor/core/action.c
 // for more informations on how the program handles permissions
 // and permission changes.
 typedef struct {
-	char* path;
-	char* filename; 	// must be freed
-	Vector lines; 		// must be freed
+	char* filename; // display name; must be freed
+	char*
+		relative; // path relative to the process working directory; must be freed
+	char*
+		absolute; // absolute path used for identity and I/O; must be freed
+	Vector lines; // must be freed
 
 
 	/*
@@ -95,7 +98,6 @@ typedef struct {
 
 	int dirty;			// if there are unsaved changes
 	int has_dirty_line; // if there is at least one dirty line
-
 
 
 	// WARNING ABOUT tab_size: in various parts of the code
@@ -121,6 +123,17 @@ typedef struct {
 	int use_spaces; // ' ' instead of '\t'
 } File;
 
+/// Owned, prepared path fields for a File. Initialize with {0}; prepare leaves
+/// the current value unchanged on failure. A NULL path clears the fields; an
+/// empty path or a path ending in '/' is rejected. `absolute` is normalized
+/// lexically and resolves existing filesystem prefixes. file_set_name_take
+/// consumes the prepared fields.
+typedef struct {
+	char* filename;
+	char* relative;
+	char* absolute;
+} FileName;
+
 
 typedef int (*IsWordChar)(uint32_t c);
 
@@ -139,18 +152,22 @@ void file_push(File* file, Line* line);
 // tries to create it for system permission purposes.
 // if filename == NULL, creates a empty File.
 // non-existing and empty files are dirty by default
-int file_open
-(
-	File* file, 
-	FileOptions* options,
-	Result* result
-);
+int file_open(File* file, FileOptions* options, Result* result);
 
 void file_free(File* file);
 
 
-// set the file's path and filename
-void file_set_name(File* file, const char* path, int destroy);
+// Prepare path fields without changing a File. `out` must be initialized with
+// {0}; on success its previous value is freed and replaced.
+int file_name_prepare(const char* path, FileName* out);
+void file_name_free(FileName* name);
+
+// Transfer a prepared name into a File. This operation does not allocate.
+void file_set_name_take(File* file, FileName* name);
+
+// Prepare and set the File's path transactionally. Returns 0 on success and
+// -1 on failure; existing fields remain unchanged on failure.
+int file_set_name(File* file, const char* path);
 
 
 // must be used only if the lexer exists
@@ -164,21 +181,16 @@ void file_destroy_tokens(File* file);
 // similar to file_create_tokens, but used
 // when the file changes.
 // start and end form the range [,) to iterate
-void file_recalculate_tokens
-(
+void file_recalculate_tokens(
 	File* file,
 	struct lexer* lexer,
 	ssize_t* start, // only for debug
-	ssize_t* end    // only for debug
+	ssize_t* end	// only for debug
 );
 
 
 // reopen a file
-int file_sync
-(
-	File* file, 
-	Result* result
-);
+int file_sync(File* file, Result* result);
 
 
 void file_convert_spaces_to_tabs(File* file);
@@ -190,29 +202,18 @@ void file_convert_tabs_to_spaces(File* file);
 int file_save(File* file, Result* result);
 
 // inserts a char in the c->x position of the (c->y)º line
-int file_insert_char
-(
-	File* file, 
-	const Position pos, 
-	uint32_t c
-);
+int file_insert_char(File* file, const Position pos, uint32_t c);
 
 // deletes a char in the c->x position of the (c->y)º line
-int file_delete_char
-(
-	File* file, 
-	const Position pos
-);
+int file_delete_char(File* file, const Position pos);
 
 
 // inserts a newline in the file taking into account
-// the content of current line before and after the cursor
-int file_insert_newline
-(
-	File* file, 
-	const Position pos, 
-	Result* result
-);
+// the content of current line before and after the cursor.
+// returns ERROR_INDEX_OUT_OF_BOUNDS when pos.y is outside
+// the file or pos.x is past the end of the line.
+int file_insert_newline(
+	File* file, const Position pos, Result* result);
 
 
 // move a line up in the archive
@@ -228,127 +229,75 @@ int file_move_line_up(File* file, size_t y, Result* result);
 int file_merge_lines(File* file, size_t y, Result* result);
 
 
-int file_indent_a_line
-(
-	File* file, 
-	size_t y,
-	Result* result
-);
+int file_indent_a_line(File* file, size_t y, Result* result);
 
-int file_indent_selection
-(
-	File* file,
-	Selection* sel,
-	Result* result
-);
+int file_indent_selection(File* file, Selection* sel, Result* result);
 
-int file_unindent_a_line
-(
-	File* file, 
-	size_t y,
-	Result* result
-);
+int file_unindent_a_line(File* file, size_t y, Result* result);
 
-int file_unindent_selection
-(
-	File* file,
-	Selection* sel,
-	Result* result
-);
+int file_unindent_selection(
+	File* file, Selection* sel, Result* result);
 
 // add or remove a comment_fmt from the beginning of the line.
 // in the program, this function is only called if there is
 // a language plugin that defines what a comment should be
-int file_comment_line
-(
+int file_comment_line(
 	File* file,
 	size_t y,
 	const char* comment_fmt,
-	ssize_t* move_cursor
-);
+	ssize_t* move_cursor);
 
-int file_comment_selection
-(
+int file_comment_selection(
 	File* file,
 	Selection* sel,
 	const char* comment_fmt,
 	size_t cursor_y,
-	ssize_t* move_cursor
-);
+	ssize_t* move_cursor);
 
 
 // delete a selection in a file
-int file_delete_selection
-(
-	File* file, 
-	Selection* sel, 
-	Result* result
-);
+int file_delete_selection(File* file, Selection* sel, Result* result);
 
 
 // copy a selection to clipboard
-int file_copy_selection
-(
-	const File* file, 
-	Clipboard* cb, 
+int file_copy_selection(
+	const File* file,
+	Clipboard* cb,
 	const Selection* sel,
-	Result* result
-);
+	Result* result);
 
 
 // paste the clipboard into the file
-int file_paste_clipboard
-(
-	File* file, 
-	const Clipboard* cb, 
-	Cursor* c,
-	Result* result
-);
+int file_paste_clipboard(
+	File* file, const Clipboard* cb, Cursor* c, Result* result);
 
 
 // create a selection selecting a line
-int file_select_line
-(
-	const File* file, 
-	size_t y, 
+int file_select_line(
+	const File* file,
+	size_t y,
 	Selection* sel,
-	int select_line_selects_next
-);
+	int select_line_selects_next);
 
 
 // create a selection selecting all file
-int file_select_all_file
-(
-	const File* file, 
-	Selection* sel
-);
+int file_select_all_file(const File* file, Selection* sel);
 
 u32string* file_get_line_text(File* file, size_t y);
 const u32string* file_get_line_text_const(const File* file, size_t y);
 
 Vector* file_get_line_tokens(File* file, size_t y);
 
-Line* file_get_line
-(
-	File* file,
-	size_t y
-);
+Line* file_get_line(File* file, size_t y);
 
 void file_set_line_dirty(File* file, size_t y);
 void file_set_has_dirty_line(File* file);
 
 
-size_t file_num_lines
-(
-	const File* file
-);
+size_t file_num_lines(const File* file);
 
 
-size_t file_size_line
-(
-	const File* file,
-	size_t y
-);
+size_t file_size_line(const File* file, size_t y);
 
 void file_set_all_lines_dirty(File* file);
 

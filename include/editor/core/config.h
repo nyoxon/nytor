@@ -37,20 +37,14 @@ struct config {
 void config_default(struct config* config);
 int config_load(struct config* config);
 
-int config_load_specific_theme(struct config* config, const char* theme);
+int config_load_specific_theme(
+	struct config* config, const char* theme);
 
-void config_check_equal_keybinds
-(
-	const struct config* config,
-	int* index1,
-	int* index2
-);
+void config_check_equal_keybinds(
+	const struct config* config, int* index1, int* index2);
 
-int config_check_valid_keybinds
-(
-	const struct config* config,
-	int* index
-);
+int config_check_valid_keybinds(
+	const struct config* config, int* index);
 
 void vector_char_array_destroy(void* ptr);
 

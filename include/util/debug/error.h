@@ -26,10 +26,11 @@
 
 // Some callers and operations have not been migrated to this contract yet.
 
-#define EIE_FATAL_ERROR -1 // failure that must stop/propagate the operation
+#define EIE_FATAL_ERROR                                              \
+	-1 // failure that must stop/propagate the operation
 #define EIE_NOT_FATAL_ERROR -2 // recoverable failure
-#define EIE_NOT_AN_ERROR 1 // operation was a no-op
-#define EIE_OK 0 // operation succeeded
+#define EIE_NOT_AN_ERROR 1	   // operation was a no-op
+#define EIE_OK 0			   // operation succeeded
 
 enum ErrorType {
 	ERROR_OK = 2000, // not a error;
@@ -43,14 +44,14 @@ enum ErrorType {
 	ERROR_VECTOR,
 	ERROR_STATIC,
 	ERROR_INVALID_FILE,
-	ERROR_SYS_SEEK, // seeking while reading a file
+	ERROR_SYS_SEEK,	 // seeking while reading a file
 	ERROR_SYS_WRITE, // writing a saved file
 	ERROR_FILE_TOO_LARGE, // file cannot fit in the editor's data structures
 	ERROR_FILE_READ_ONLY, // save was refused because the file is read-only
 	ERROR_FILE_UNNAMED, // save was refused because the file has no path
 	ERROR_CONFIG, // editor configuration could not be loaded or accepted
 	ERROR_PLUGIN_LOAD, // configured language plugin could not be loaded
-	ERROR_SYS_CLOSE // closing a file descriptor failed
+	ERROR_SYS_CLOSE	   // closing a file descriptor failed
 };
 
 typedef struct {
@@ -66,7 +67,8 @@ int result_set_reason(Result* result, const char* reason);
 
 // Set the error type and diagnostic message together. If result is NULL,
 // diagnostic output is ignored. A NULL reason is allowed.
-int result_set_error(Result* result, enum ErrorType type, const char* reason);
+int result_set_error(
+	Result* result, enum ErrorType type, const char* reason);
 
 // Release the message and leave the Result in the ERROR_OK state.
 void result_free(Result* result);
@@ -76,5 +78,36 @@ void result_ok(Result* result);
 
 // Return the message or a stable fallback when no message is available.
 const char* result_reason(const Result* result);
+
+
+#define NULL_POINTER(argument, result)                               \
+	do {                                                             \
+		result_set_reason(                                           \
+			result,                                                  \
+			"%s: %s must not be a NULL pointer",                     \
+			__func__,                                                \
+			argument);                                               \
+		return;                                                      \
+	} while (0)
+
+
+#define EMPTY_STRING(argument, result)                               \
+	do {                                                             \
+		result_set_reason(                                           \
+			result,                                                  \
+			"%s: %s must not be an empty string",                    \
+			__func__,                                                \
+			argument);                                               \
+		return;                                                      \
+	} while (0)
+
+
+#define FILE_EXISTS(argument, result)                                \
+	do {                                                             \
+		result_set_reason(                                           \
+			result, "%s: %s already exists", __func__, argument);    \
+		return;                                                      \
+	} while (0)
+
 
 #endif

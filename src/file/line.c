@@ -1,6 +1,7 @@
 #include "file/line.h"
 
-void line_init(Line* line) {
+void line_init(Line* line)
+{
 	line->text = u32string_new();
 	vector_init(&line->tokens, sizeof(struct token), NULL);
 
@@ -10,7 +11,8 @@ void line_init(Line* line) {
 	line->state_out = LEX_STATE_NORMAL;
 }
 
-void line_free(Line* line) {
+void line_free(Line* line)
+{
 	u32string_free(&line->text);
 	vector_free(&line->tokens);
 
@@ -19,14 +21,16 @@ void line_free(Line* line) {
 	line->state_out = LEX_STATE_NORMAL;
 }
 
-Line line_new() {
+Line line_new(void)
+{
 	Line line;
 	line_init(&line);
 
 	return line;
 }
 
-Line line_with_text(u32string text) {
+Line line_with_text(u32string text)
+{
 	Line line;
 	line_init(&line);
 
@@ -34,17 +38,20 @@ Line line_with_text(u32string text) {
 	return line;
 }
 
-size_t line_size(const Line* line) {
+size_t line_size(const Line* line)
+{
 	return u32string_size(&line->text);
 }
 
-size_t line_tokens_size(const Line* line) {
+size_t line_tokens_size(const Line* line)
+{
 	return line->tokens.size;
 }
 
-void line_tokenize(Line* line, struct lexer* lexer) {
+void line_tokenize(Line* line, struct lexer* lexer)
+{
 	if (u32string_is_empty(&line->text)) {
-		// propagation occurs in file_create/retokenize/_tokens
+		vector_free(&line->tokens);
 		line->dirty = 0;
 		return;
 	}
@@ -61,8 +68,7 @@ void line_tokenize(Line* line, struct lexer* lexer) {
 		tokens,
 		MAX_LINE_TOKENS,
 		line->state_in,
-		&line->state_out
-	);
+		&line->state_out);
 
 	for (size_t j = 0; j < ntokens; j++) {
 		vector_push(&line_tokens, &tokens[j]);
@@ -70,11 +76,12 @@ void line_tokenize(Line* line, struct lexer* lexer) {
 
 	vector_free(&line->tokens);
 	line->tokens = line_tokens;
-	line->dirty = 0;		// important
+	line->dirty = 0; // important
 }
 
 
-void line_clone(const Line* src, Line* dst) {
+void line_clone(const Line* src, Line* dst)
+{
 	u32string_cloner(&src->text, &dst->text);
 	vector_cloner(&src->tokens, &dst->tokens);
 
@@ -84,7 +91,8 @@ void line_clone(const Line* src, Line* dst) {
 	dst->dirty = src->dirty;
 }
 
-void line_cloner(const void* src, void* dst) {
+void line_cloner(const void* src, void* dst)
+{
 	const Line* line1 = src;
 	Line* line2 = dst;
 

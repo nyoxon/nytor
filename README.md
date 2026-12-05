@@ -203,7 +203,7 @@ make docs
 Clean it using:
 
 ```
-make clean_docs
+make clean-docs
 ```
 
 ## Installation

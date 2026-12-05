@@ -12,18 +12,11 @@ typedef struct {
 	const char* description;
 } cmd;
 
-int editor_handle_cmd
-(
-	Editor* editor, 
-	const u32string* u32_cmd
-);
+int editor_handle_cmd(Editor* editor, const u32string* u32_cmd);
 
 extern const cmd COMMANDS[];
 extern const size_t COMMANDS_COUNT;
 
-WindowResult show_help
-(
-	void* userdata
-);
+WindowResult show_help(void* userdata);
 
 #endif

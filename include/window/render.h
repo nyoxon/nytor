@@ -11,11 +11,8 @@
 #define HORIZONTAL U'─'
 #define VERTICAL U'│'
 
-void window_draw
-(
-	const Window* window,
-	const struct window_color* color
-);
+void window_draw(
+	const Window* window, const struct window_color* color);
 
 void window_move_screen_cursor(const Window* w);
 int window_cursor_is_visible(const Window* w);

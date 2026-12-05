@@ -1,28 +1,17 @@
 #include "editor/input/mouse.h"
 #include "editor/core/action.h"
 
-static void editor_mouse_move_cursor
-(
-	Editor* editor, 
-	struct mouse_event mouse,
-	size_t gutter
-);
-
+static void editor_mouse_move_cursor(
+	Editor* editor, struct mouse_event mouse, size_t gutter);
 
 
 /// --- MAIN FUNCTION ---
 
-int editor_handle_mouse_input
-(
-	Editor* editor,
-	struct mouse_event mouse
-)
+int editor_handle_mouse_input(
+	Editor* editor, struct mouse_event mouse)
 {
 	int button = mouse.button;
 	int pressed = mouse.pressed;
-
-
-	int ret;
 
 	if (button == MOUSE_SCROLL_UP) {
 		editor_scroll_up(editor);
@@ -37,7 +26,8 @@ int editor_handle_mouse_input
 	}
 
 	if (button == MOUSE_BUTTON_LEFT && pressed) {
-		size_t line_count = file_num_lines(&editor->actual_file->file);
+		size_t line_count =
+			file_num_lines(&editor_get_actual_file(editor)->file);
 		size_t gutter = (editor->config.line_numbers)
 			? get_gutter_width(line_count)
 			: 0;
@@ -54,20 +44,16 @@ int editor_handle_mouse_input
 			selection_update(&editor->sel, editor->cursor.pos);
 		}
 
-		if ((size_t) mouse.x <= gutter &&
-			(size_t) mouse.y <= editor->tsize.rows) 
+		if ((size_t)mouse.x <= gutter &&
+			(size_t)mouse.y <= editor->tsize.rows)
 		{
 			if (!editor->selecting) {
-				ret = editor_select_line(editor);
-
-				if (ret == EIE_FATAL_ERROR) {
-					return 0;
-				}
+				editor_select_line(editor);
 			}
 
 			else {
 				editor->cursor.pos.x = file_size_line(
-					&editor->actual_file->file,
+					&editor_get_actual_file(editor)->file,
 					editor->cursor.pos.y);
 
 				selection_update(&editor->sel, editor->cursor.pos);
@@ -83,7 +69,8 @@ int editor_handle_mouse_input
 		}
 
 		else {
-			size_t line_count = file_num_lines(&editor->actual_file->file);
+			size_t line_count =
+				file_num_lines(&editor_get_actual_file(editor)->file);
 			size_t gutter = (editor->config.line_numbers)
 				? get_gutter_width(line_count)
 				: 0;
@@ -97,28 +84,24 @@ int editor_handle_mouse_input
 }
 
 
-
 /// --- MOVE CURSOR ---
 
 
-static void editor_mouse_move_cursor
-(
-	Editor* editor, 
-	struct mouse_event mouse,
-	size_t gutter
-) 
+static void editor_mouse_move_cursor(
+	Editor* editor, struct mouse_event mouse, size_t gutter)
 {
 	if (mouse.x < 0 || mouse.y < 1) {
 		return;
 	}
 
-	if ((size_t) mouse.x >= editor->tsize.cols ||
-		(size_t) mouse.y > editor->tsize.rows)
+	if ((size_t)mouse.x >= editor->tsize.cols ||
+		(size_t)mouse.y > editor->tsize.rows)
 	{
 		return;
 	}
 
-	size_t lines = file_num_lines(&editor->actual_file->file);
+	size_t lines =
+		file_num_lines(&editor_get_actual_file(editor)->file);
 
 	if (lines == 0) {
 		editor->cursor.pos.x = 0;
@@ -126,11 +109,10 @@ static void editor_mouse_move_cursor
 		return;
 	}
 
-	size_t text_x = (mouse.x > (int) gutter) 
-		? (size_t) (mouse.x - gutter)
-		: 0;
+	size_t text_x =
+		(mouse.x > (int)gutter) ? (size_t)(mouse.x - gutter) : 0;
 
-	size_t text_y = (size_t) (mouse.y - 1);
+	size_t text_y = (size_t)(mouse.y - 1);
 
 	size_t file_x = editor->view.col_offset + text_x;
 	size_t file_y = editor->view.row_offset + text_y;
@@ -146,18 +128,16 @@ static void editor_mouse_move_cursor
 		file_x--;
 	}
 
-	size_t line_size = file_size_line(&editor->actual_file->file, file_y);
+	size_t line_size =
+		file_size_line(&editor_get_actual_file(editor)->file, file_y);
 
 	const u32string* text = file_get_line_text(
-		&editor->actual_file->file,
-		file_y
-	);
+		&editor_get_actual_file(editor)->file, file_y);
 
 	size_t screen_line_size = file_to_screen_x(
 		text,
 		line_size,
-		editor->actual_file->file.tab_size
-	);
+		editor_get_actual_file(editor)->file.tab_size);
 
 	if (file_x > screen_line_size) {
 		file_x = screen_line_size;
@@ -165,9 +145,7 @@ static void editor_mouse_move_cursor
 
 
 	editor->cursor.pos.x = screen_to_file_x(
-		text,
-		file_x,
-		editor->actual_file->file.tab_size);
+		text, file_x, editor_get_actual_file(editor)->file.tab_size);
 
 	editor_cursor_update(editor);
 }

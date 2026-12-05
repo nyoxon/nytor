@@ -7,7 +7,8 @@
 /* asserts are used because, if something goes wrong in vector functions,
 the program must not continue running */
 
-void vector_init(Vector* v, size_t elem_size, Destructor destroy) {
+void vector_init(Vector* v, size_t elem_size, Destructor destroy)
+{
 	v->data = NULL;
 	v->size = 0;
 	v->capacity = 0;
@@ -16,24 +17,35 @@ void vector_init(Vector* v, size_t elem_size, Destructor destroy) {
 	v->clone = NULL;
 }
 
-static void vector_assert_non_null(const Vector* v) {
+static void vector_assert_non_null(const Vector* v)
+{
 	assert(v != NULL && "pointer to the vector is null");
 }
 
-static void vector_assert_non_null_element(const void* element) {
+static void vector_assert_non_null_element(const void* element)
+{
 	assert(element != NULL && "element passed is null");
 }
 
-static void vector_assert_new_capacity(const Vector* v, size_t new_capacity) {
-	assert(new_capacity > v->capacity && "new_capacity must be greater than actual capacity");	
+static void
+vector_assert_new_capacity(const Vector* v, size_t new_capacity)
+{
+	assert(
+		new_capacity > v->capacity &&
+		"new_capacity must be greater than actual capacity");
 }
 
-static void vector_assert_bounds(const Vector* v, size_t index) {
+static void vector_assert_bounds(const Vector* v, size_t index)
+{
 	assert(index < v->size && "index out of bounds");
 }
 
-static void vector_assert_non_null_destroyer(const Vector* v) {
-	assert(v->destroy != NULL && "vector has no destroyer, but a function that needs it has been called");
+static void vector_assert_non_null_destroyer(const Vector* v)
+{
+	assert(
+		v->destroy != NULL &&
+		"vector has no destroyer, but a function that needs it has "
+		"been called");
 }
 
 
@@ -45,7 +57,8 @@ static void vector_assert_non_null_destroyer(const Vector* v) {
 // PRE: v != NULL
 // PRE: v.size < new_capacity
 
-void vector_realloc(Vector* v, size_t new_capacity) {
+void vector_realloc(Vector* v, size_t new_capacity)
+{
 	// caller must ensure that v is non-nulled
 
 	vector_assert_new_capacity(v, new_capacity);
@@ -59,30 +72,46 @@ void vector_realloc(Vector* v, size_t new_capacity) {
 	v->capacity = new_capacity;
 }
 
-// this should consider v->clone (deep copy), but that feature is not used 
-// in the program
-Vector vector_slice(const Vector* v, size_t begin, size_t end) {
-	vector_assert_bounds(v, begin);
+Vector vector_slice(const Vector* v, size_t begin, size_t end)
+{
+	vector_assert_non_null(v);
+	assert(begin <= end && "begin must not be after end");
 	assert(end <= v->size && "end invalid");
 
 	Vector out;
 	vector_init(&out, v->elem_size, v->destroy);
-	vector_realloc(&out, end - begin);
+	out.clone = v->clone;
 
-	memcpy(
-		out.data,
-		(char*) v->data + begin * v->elem_size,
-		(end - begin) * v->elem_size
-	);
+	size_t count = end - begin;
+	if (count == 0) {
+		return out;
+	}
 
-	out.size = end - begin;
+	vector_realloc(&out, count);
+	out.size = count;
+
+	if (v->clone) {
+		for (size_t i = 0; i < count; i++) {
+			v->clone(
+				vector_get_const(v, begin + i), vector_get(&out, i));
+		}
+	}
+
+	else {
+		memcpy(
+			out.data,
+			(char*)v->data + begin * v->elem_size,
+			count * v->elem_size);
+	}
+
 	return out;
 }
 
 // PRE: v != NULL
 // PRE: element != NULL
 
-void vector_push(Vector* v, void* element) {
+void vector_push(Vector* v, void* element)
+{
 	vector_assert_non_null(v);
 	vector_assert_non_null_element(element);
 
@@ -92,19 +121,20 @@ void vector_push(Vector* v, void* element) {
 	}
 
 	// char* is used to do arithmetic in bytes
-	void* target = (char*) v->data + (v->size * v->elem_size);
+	void* target = (char*)v->data + (v->size * v->elem_size);
 	memcpy(target, element, v->elem_size);
 
 	v->size++;
 }
 
-void vector_replace(Vector* v, void* element, size_t index) {
+void vector_replace(Vector* v, void* element, size_t index)
+{
 	vector_assert_non_null(v);
 	vector_assert_non_null_element(element);
 	vector_assert_bounds(v, index);
 
 	// UB if target == element
-	void* target = (char*) v->data + (index * v->elem_size);
+	void* target = (char*)v->data + (index * v->elem_size);
 
 	if (element == target) {
 		return;
@@ -121,34 +151,37 @@ void vector_replace(Vector* v, void* element, size_t index) {
 // PRE: v != NULL
 // PRE: index < v.size
 
-void* vector_get(Vector* v, size_t index) {
+void* vector_get(Vector* v, size_t index)
+{
 	vector_assert_non_null(v);
 	vector_assert_bounds(v, index);
 
-	return (char*) v->data + (index * v->elem_size);
+	return (char*)v->data + (index * v->elem_size);
 }
 
-const void* vector_get_const(const Vector* v, size_t index) {
+const void* vector_get_const(const Vector* v, size_t index)
+{
 	vector_assert_non_null(v);
 	vector_assert_bounds(v, index);
 
-	return (const char*) v->data + (index * v->elem_size);
+	return (const char*)v->data + (index * v->elem_size);
 }
 
 
 // void* vector_get_unchecked(Vector* v, size_t index) {
-// 	return (char*) v->data + (index * v->elem_size);	
+// 	return (char*) v->data + (index * v->elem_size);
 // }
 
 
-void vector_free(Vector* v) {
+void vector_free(Vector* v)
+{
 	if (!v || !v->data) {
 		return;
 	}
 
 	if (v->destroy) {
 		for (size_t i = 0; i < v->size; i++) {
-			void* elem = (char*) v->data + (i * v->elem_size);
+			void* elem = (char*)v->data + (i * v->elem_size);
 			v->destroy(elem);
 		}
 	}
@@ -160,7 +193,8 @@ void vector_free(Vector* v) {
 	v->capacity = 0;
 }
 
-void vector_destructor(void* ptr) {
+void vector_destructor(void* ptr)
+{
 	Vector* vector = ptr;
 
 	vector_free(vector);
@@ -172,11 +206,12 @@ void vector_destructor(void* ptr) {
 // PRE: v != NULL
 // PRE: index < v.size
 
-static void vector_shift_right(Vector* v, size_t index) {
+static void vector_shift_right(Vector* v, size_t index)
+{
 	// the caller needs to ensure that v and index are valid values
 
-	void* dest = (char*) v->data + (index + 1) * v->elem_size;
-	void* src =  (char*) v->data + index * v->elem_size;
+	void* dest = (char*)v->data + (index + 1) * v->elem_size;
+	void* src = (char*)v->data + index * v->elem_size;
 	size_t n_bytes = (v->size - index) * v->elem_size;
 
 	memmove(dest, src, n_bytes);
@@ -186,11 +221,12 @@ static void vector_shift_right(Vector* v, size_t index) {
 // PRE: v != NULL
 // PRE: index < v.size
 
-static void vector_shift_left(Vector* v, size_t index) {
+static void vector_shift_left(Vector* v, size_t index)
+{
 	// the caller needs to ensure that v and index are valid values
 
-	void* dest = (char*) v->data + index * v->elem_size;
-	void* src = (char*) v->data + (index + 1) * v->elem_size;
+	void* dest = (char*)v->data + index * v->elem_size;
+	void* src = (char*)v->data + (index + 1) * v->elem_size;
 	size_t n_bytes = (v->size - index - 1) * v->elem_size;
 
 	memmove(dest, src, n_bytes);
@@ -201,10 +237,11 @@ static void vector_shift_left(Vector* v, size_t index) {
 // PRE: index < v.size
 // PRE: element != NULL;
 
-void vector_insert(Vector* v, size_t index, void* element) {
+void vector_insert(Vector* v, size_t index, void* element)
+{
 	vector_assert_non_null(v);
 	vector_assert_non_null_element(element);
-	
+
 	if (index > v->size) {
 		return;
 	}
@@ -216,28 +253,24 @@ void vector_insert(Vector* v, size_t index, void* element) {
 
 	vector_shift_right(v, index);
 
-	void* target = (char*) v->data + (index * v->elem_size);
+	void* target = (char*)v->data + (index * v->elem_size);
 	memcpy(target, element, v->elem_size);
 
 	v->size++;
 }
 
-void vector_remove(Vector* v, size_t index, void* out) {
-	/*
-	if out and v->destroy are non-null pointers,
-	the caller is now the responsible for destroying out
-	*/
-
+void vector_remove(Vector* v, size_t index, void* out)
+{
 	vector_assert_non_null(v);
 	vector_assert_bounds(v, index);
 
-	void* element = (char*) v->data	+ index * v->elem_size;
+	void* element = (char*)v->data + index * v->elem_size;
 
 	if (out) {
 		memcpy(out, element, v->elem_size);
 	}
 
-	if (v->destroy) {
+	else if (v->destroy) {
 		v->destroy(element);
 	}
 
@@ -252,21 +285,23 @@ void vector_remove(Vector* v, size_t index, void* out) {
 // PRE: v != NULL
 // PRE: index < v.size
 
-void vector_remove_and_destroy(Vector* v, size_t index) {
+void vector_remove_and_destroy(Vector* v, size_t index)
+{
 	vector_assert_non_null(v);
 	vector_assert_non_null_destroyer(v);
 	vector_assert_bounds(v, index);
 
 	assert(v->size > 0 && "oioioioi");
 
-	void* element = (char*) v->data + index * v->elem_size;
+	void* element = (char*)v->data + index * v->elem_size;
 
 	v->destroy(element);
 	vector_shift_left(v, index);
 	v->size--;
 }
 
-void vector_remove_range(Vector* v, size_t begin, size_t end) {
+void vector_remove_range(Vector* v, size_t begin, size_t end)
+{
 	assert(begin <= end);
 	assert(end <= v->size);
 
@@ -278,15 +313,14 @@ void vector_remove_range(Vector* v, size_t begin, size_t end) {
 
 	if (v->destroy) {
 		for (size_t i = begin; i < end; i++) {
-			v->destroy((char*) v->data + i * v->elem_size);
+			v->destroy((char*)v->data + i * v->elem_size);
 		}
 	}
 
 	memmove(
-		(char*) v->data + begin * v->elem_size,
-		(char*) v->data + end * v->elem_size,
-		(v->size - end) * v->elem_size
-	);
+		(char*)v->data + begin * v->elem_size,
+		(char*)v->data + end * v->elem_size,
+		(v->size - end) * v->elem_size);
 
 	v->size -= count;
 }
@@ -313,7 +347,8 @@ void vector_remove_range(Vector* v, size_t begin, size_t end) {
 // PRE: i < v.size && j < v.size
 // PRE: i != j
 
-int vector_swap(Vector* v, size_t i, size_t j) {
+int vector_swap(Vector* v, size_t i, size_t j)
+{
 	vector_assert_non_null(v);
 	vector_assert_bounds(v, i);
 	vector_assert_bounds(v, j);
@@ -322,8 +357,8 @@ int vector_swap(Vector* v, size_t i, size_t j) {
 		return -1;
 	}
 
-	void* a = (char*) v->data + (i * v->elem_size);
-	void* b = (char*) v->data + (j * v->elem_size);
+	void* a = (char*)v->data + (i * v->elem_size);
+	void* b = (char*)v->data + (j * v->elem_size);
 
 	void* tmp = malloc(v->elem_size);
 
@@ -342,7 +377,8 @@ int vector_swap(Vector* v, size_t i, size_t j) {
 
 
 // propagates the cloner if it exists
-void vector_clone(const Vector* src, Vector* dst) {
+void vector_clone(const Vector* src, Vector* dst)
+{
 	vector_assert_non_null(src);
 	vector_assert_non_null(dst);
 
@@ -367,10 +403,7 @@ void vector_clone(const Vector* src, Vector* dst) {
 
 	if (src->clone) {
 		for (size_t i = 0; i < src->size; i++) {
-			const void* src_elem = vector_get_const(
-				src,
-				i
-			);
+			const void* src_elem = vector_get_const(src, i);
 
 			void* dst_elem = vector_get(dst, i);
 
@@ -379,15 +412,12 @@ void vector_clone(const Vector* src, Vector* dst) {
 	}
 
 	else {
-		memcpy(
-			dst->data,
-			src->data,
-			src->size * elem_size
-		);
+		memcpy(dst->data, src->data, src->size * elem_size);
 	}
 }
 
-void vector_cloner(const void* src, void* dst) {
+void vector_cloner(const void* src, void* dst)
+{
 	const Vector* vec1 = src;
 	Vector* vec2 = dst;
 

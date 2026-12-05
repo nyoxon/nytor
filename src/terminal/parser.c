@@ -5,37 +5,26 @@
 #include "terminal/parser.h"
 
 static const struct event KEY_NONE = {
-	.type = EVENT_KEY,
-	.key = {KEY_CONTENT_NONE, 0}
-};
+	.type = EVENT_KEY, .key = {KEY_CONTENT_NONE, 0}};
 
 static const struct event KEY_ESCAPE = {
-	.type = EVENT_KEY,
-	.key = {'\033', 0}
-};
+	.type = EVENT_KEY, .key = {'\033', 0}};
 
 static const struct event KEY_ARROW_UP = {
-	.type = EVENT_KEY,
-	.key = {ARROW_UP, 0}
-};
+	.type = EVENT_KEY, .key = {ARROW_UP, 0}};
 
 static const struct event KEY_ARROW_DOWN = {
-	.type = EVENT_KEY,
-	.key = {ARROW_DOWN, 0}
-};
+	.type = EVENT_KEY, .key = {ARROW_DOWN, 0}};
 
 static const struct event KEY_ARROW_RIGHT = {
-	.type = EVENT_KEY,
-	.key = {ARROW_RIGHT, 0}
-};
+	.type = EVENT_KEY, .key = {ARROW_RIGHT, 0}};
 
 static const struct event KEY_ARROW_LEFT = {
-	.type = EVENT_KEY,
-	.key = {ARROW_LEFT, 0}
-};
+	.type = EVENT_KEY, .key = {ARROW_LEFT, 0}};
 
 
-static void parse_ascii(unsigned char c, struct event* event) {
+static void parse_ascii(unsigned char c, struct event* event)
+{
 	if (c == '\b' || c == '\t' || c == '\n' || c == 127) {
 		event->key.content = c;
 	}
@@ -68,7 +57,7 @@ static void parse_ascii(unsigned char c, struct event* event) {
 	else if (c == 29) {
 		event->key.content = ']';
 		event->key.modifiers = KEY_MOD_CTRL;
- 	}
+	}
 
 	else if (c == 30) {
 		event->key.content = '^';
@@ -82,10 +71,11 @@ static void parse_ascii(unsigned char c, struct event* event) {
 
 	else {
 		event->key.content = c;
-	}	
+	}
 }
 
-static void parse_utf8(unsigned char b0, struct event* event) {
+static void parse_utf8(unsigned char b0, struct event* event)
+{
 	unsigned char b1, b2, b3;
 
 	if ((b0 & 0xE0) == 0xC0) {
@@ -93,8 +83,7 @@ static void parse_utf8(unsigned char b0, struct event* event) {
 			return;
 		}
 
-		event->key.content = ((b0 & 0x1F) << 6) |
-						 (b1 & 0x3F);
+		event->key.content = ((b0 & 0x1F) << 6) | (b1 & 0x3F);
 
 		return;
 	}
@@ -108,11 +97,10 @@ static void parse_utf8(unsigned char b0, struct event* event) {
 			return;
 		}
 
-		event->key.content = ((b0 & 0x0F) << 12) |
-						((b1 & 0x3F) << 6) |
-						 (b2 & 0x3F);
+		event->key.content =
+			((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F);
 
-		return;		
+		return;
 	}
 
 	if ((b0 & 0xF8) == 0xF0) {
@@ -129,30 +117,31 @@ static void parse_utf8(unsigned char b0, struct event* event) {
 		}
 
 		event->key.content = ((b0 & 0x07) << 18) |
-						((b1 & 0x3F) << 12) |
-						((b2 & 0x3F) << 6) |
-						 (b3 & 0x3F);
+			((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F);
 
-		return;			
+		return;
 	}
-	
+
 	event->key.content = 0xFFFD;
 }
 
 
-static struct event normal_key(unsigned char c) {
+static struct event normal_key(unsigned char c)
+{
 	struct event event = KEY_NONE;
 
 	if ((c & 0x80) == 0) {
 		parse_ascii(c, &event);
-	} else {
+	}
+	else {
 		parse_utf8(c, &event);
 	}
 
 	return event;
 }
 
-static struct event parse_modifier_sequence() {
+static struct event parse_modifier_sequence(void)
+{
 	struct event event = KEY_NONE;
 
 	unsigned char c;
@@ -226,12 +215,14 @@ static struct event parse_modifier_sequence() {
 }
 
 
-// FIXME (later)
-static struct event parse_special_key() {
+// TODO
+static struct event parse_special_key(void)
+{
 	return KEY_NONE;
 }
 
-static struct event parse_csi_number() {
+static struct event parse_csi_number(void)
+{
 	unsigned char c;
 
 	if (read(STDIN_FILENO, &c, 1) != 1) {
@@ -249,7 +240,8 @@ static struct event parse_csi_number() {
 	return KEY_NONE;
 }
 
-static struct event parse_mouse() {
+static struct event parse_mouse(void)
+{
 	int button = 0;
 	int x = 0;
 	int y = 0;
@@ -292,12 +284,7 @@ static struct event parse_mouse() {
 		}
 	}
 
-	struct mouse_event mouse = {
-		button,
-		x,
-		y,
-		pressed
-	};
+	struct mouse_event mouse = {button, x, y, pressed};
 
 	struct event event;
 
@@ -307,7 +294,8 @@ static struct event parse_mouse() {
 	return event;
 }
 
-static struct event parse_escape_sequence() {
+static struct event parse_escape_sequence(void)
+{
 	unsigned char c;
 
 	if (read(STDIN_FILENO, &c, 1) != 1) {
@@ -323,13 +311,13 @@ static struct event parse_escape_sequence() {
 		break;
 
 	default: {
-			struct event e = {0};
+		struct event e = {0};
 
-			e.type = EVENT_KEY;
-			e.key.content = c;
-			e.key.modifiers = KEY_MOD_ALT;
-			return e;
-		}
+		e.type = EVENT_KEY;
+		e.key.content = c;
+		e.key.modifiers = KEY_MOD_ALT;
+		return e;
+	}
 	}
 
 	if (read(STDIN_FILENO, &c, 1) != 1) {
@@ -352,7 +340,7 @@ static struct event parse_escape_sequence() {
 
 	case '<':
 		return parse_mouse();
-	
+
 	case '1':
 	case '2':
 	case '3':
@@ -367,7 +355,8 @@ static struct event parse_escape_sequence() {
 	}
 }
 
-struct event parser_read_key(void) {
+struct event parser_read_key(void)
+{
 	unsigned char c;
 
 

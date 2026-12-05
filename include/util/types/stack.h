@@ -4,7 +4,7 @@
 // must considerer stack->destroy
 // but that concept is not used in the project until now
 
-typedef void (*Destructor) (void*);
+typedef void (*Destructor)(void*);
 
 typedef struct {
 	void* data;
@@ -20,13 +20,8 @@ typedef struct {
 
 void* stack_at(Stack* s, size_t i);
 
-void stack_init
-(
-	Stack* s,
-	size_t capacity,
-	size_t elem_size, 
-	Destructor destroy
-);
+void stack_init(
+	Stack* s, size_t capacity, size_t elem_size, Destructor destroy);
 void stack_free(Stack* s);
 
 void stack_realloc(Stack* s);

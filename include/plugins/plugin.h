@@ -132,13 +132,13 @@ struct language_plugin {
 	// determine whether a file should use this plugin
 	const char* const* extensions;
 	size_t extension_count;
-	
+
 	// determine whether a file should use this plugin
 	const char* const* reserved_filenames;
 	size_t reserved_filename_count;
 
 	// syntax highlighting
-	struct lexer *(*create_lexer)(void);
+	struct lexer* (*create_lexer)(void);
 
 	const struct language_rules* rules;
 };
@@ -158,9 +158,7 @@ int load_lang_plugins(Vector* out, Vector* plugin_names);
 void destroy_lang_plugins(Vector* lang_plugins);
 
 
-
 extern int is_utf_word_char(uint32_t c);
-
 
 
 // functions and macros that can help

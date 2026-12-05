@@ -61,20 +61,23 @@ int test_editor_interaction(void) {
 	file_push(&file.file, &second);
 	stack_init(&file.undo, HISTORY_CAPACITY, sizeof(Operation), vector_operation_destroy);
 	stack_init(&file.redo, HISTORY_CAPACITY, sizeof(Operation), vector_operation_destroy);
-	editor.actual_file = &file;
+	vector_init(&editor.files, sizeof(EditorFile), NULL);
+	editor_files_push(&editor, &file);
+	editor.actual_file_index = 0;
+	EditorFile* ef = editor_get_actual_file(&editor);
 	editor.tsize = (TerminalSize){.rows = 24, .cols = 80};
 	editor.cursor.pos = (Position){2, 0};
 	config_default(&editor.config);
 	editor.config.line_numbers = 0;
 
 	CHECK(editor_handle_normal_input(&editor, (struct normal_key){'X', 0}) == 1);
-	CHECK(u32string_equalu8(file_get_line_text(&file.file, 0), "alXpha"));
+	CHECK(u32string_equalu8(file_get_line_text(&ef->file, 0), "alXpha"));
 	CHECK(editor_handle_normal_input(&editor,
 		(struct normal_key){'z', KEY_MOD_CTRL}) == 1);
-	CHECK(u32string_equalu8(file_get_line_text(&file.file, 0), "alpha"));
+	CHECK(u32string_equalu8(file_get_line_text(&ef->file, 0), "alpha"));
 	CHECK(editor_handle_normal_input(&editor,
 		(struct normal_key){'y', KEY_MOD_CTRL}) == 1);
-	CHECK(u32string_equalu8(file_get_line_text(&file.file, 0), "alXpha"));
+	CHECK(u32string_equalu8(file_get_line_text(&ef->file, 0), "alXpha"));
 
 	struct mouse_event click = {
 		.button = MOUSE_BUTTON_LEFT,
@@ -104,9 +107,12 @@ int test_editor_interaction(void) {
 	CHECK(strstr(plain_output, "alXpha") != NULL);
 	CHECK(strstr(plain_output, "beta") != NULL);
 
-	stack_free(&file.undo);
-	stack_free(&file.redo);
-	file_free(&file.file);
+	stack_free(&ef->undo);
+	stack_free(&ef->redo);
+	file_free(&ef->file);
+	vector_free(&editor.files);
+	u32string_free(&editor.status_bar.label);
+	u32string_free(&editor.status_bar.buf);
 	vector_free(&editor.config.language_plugins);
 	return 0;
 }

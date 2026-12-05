@@ -14,7 +14,9 @@ static int setup_editor(Editor* editor, EditorFile* file) {
 	memset(editor, 0, sizeof(*editor));
 	memset(file, 0, sizeof(*file));
 	file->file.tab_size = 4;
-	editor->actual_file = file;
+	vector_init(&editor->files, sizeof(EditorFile), NULL);
+	editor_files_push(editor, file);
+	editor->actual_file_index = 0;
 	editor->tsize = (TerminalSize){.rows = 24, .cols = 80};
 	prompt_init(&editor->status_bar, PROMPT_CMD, PT_INTERACTIVE);
 	return 0;
@@ -24,6 +26,7 @@ static void teardown_editor(Editor* editor) {
 	if (editor->has_window) window_close(&editor->window);
 	u32string_free(&editor->status_bar.label);
 	u32string_free(&editor->status_bar.buf);
+	vector_free(&editor->files);
 }
 
 static int sorted_u32_candidates(const Vector* candidates) {
@@ -107,7 +110,10 @@ int test_autocomplete(void) {
 	file_push(&file.file, &other);
 	stack_init(&file.undo, 8, sizeof(Operation), vector_operation_destroy);
 	stack_init(&file.redo, 8, sizeof(Operation), vector_operation_destroy);
-	editor.actual_file = &file;
+	vector_init(&editor.files, sizeof(EditorFile), NULL);
+	editor_files_push(&editor, &file);
+	editor.actual_file_index = 0;
+	EditorFile* ef = editor_get_actual_file(&editor);
 	editor.cursor.pos = (Position){2, 0};
 	editor.tsize = (TerminalSize){.rows = 24, .cols = 80};
 	CHECK(editor_autocomp_word(&editor) == 0);
@@ -117,10 +123,11 @@ int test_autocomplete(void) {
 	editor.cursor.pos = (Position){2, 0};
 	editor.window.cursor.pos.y = 0;
 	CHECK(editor.window.on_select(&editor) == WINDOW_CLOSE);
-	CHECK(u32string_equalu8(file_get_line_text(&file.file, 0), "apricot "));
+	CHECK(u32string_equalu8(file_get_line_text(&ef->file, 0), "apricot "));
 	window_close(&editor.window);
-	stack_free(&file.undo);
-	stack_free(&file.redo);
-	file_free(&file.file);
+	stack_free(&ef->undo);
+	stack_free(&ef->redo);
+	file_free(&ef->file);
+	vector_free(&editor.files);
 	return 0;
 }

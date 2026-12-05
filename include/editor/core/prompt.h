@@ -47,11 +47,7 @@ extern const char PROMPT_FILE_UNSAVED_CHANGES[];
 extern const char PROMPT_FAILED[];
 extern const char PROMPT_INTERNAL[];
 
-typedef enum {
-	PT_INTERACTIVE,
-	PT_INFO,
-	PT_STATUS
-} PromptType;
+typedef enum { PT_INTERACTIVE, PT_INFO, PT_STATUS } PromptType;
 
 typedef struct {
 	int active;
@@ -70,38 +66,31 @@ typedef struct {
 
 Prompt prompt_new(TerminalSize tsize);
 void prompt_init(Prompt* pt, const char* label, PromptType type);
-void prompt_init_u32string(Prompt* pt, const u32string* lb, PromptType type);
+void prompt_init_u32string(
+	Prompt* pt, const u32string* lb, PromptType type);
 
 void prompt_deactivate(Prompt* pt, size_t vtsize);
 
-void prompt_drawn
-(
-	Prompt* pt,
-	const struct style* style,
-	const TerminalSize* tsize
-);
+void prompt_drawn(
+	Prompt* pt, const struct style* style, const TerminalSize* tsize);
 
 int prompt_has_label(const Prompt* pt, const char* label);
 
-u32string prompt_create_status_text
-(
+u32string prompt_create_status_text(
 	const char* filename,
 	const char* language_name,
 	int readonly,
-	const TerminalSize* tsize
-);
+	const TerminalSize* tsize);
 
 int prompt_buf_to_u32string(const Prompt* pt, u32string* string);
 int prompt_buf_to_u8string(const Prompt* pt, char** string);
 
 void prompt_update_size(Prompt* pt, TerminalSize tsize);
 
-void prompt_handle_normal_input
-(
-	Prompt* pt, 
+void prompt_handle_normal_input(
+	Prompt* pt,
 	struct normal_key key,
-	const struct normal_key* keybinds
-);
+	const struct normal_key* keybinds);
 
 void prompt_cursor_update(Prompt* pt);
 

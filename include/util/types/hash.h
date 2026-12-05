@@ -15,9 +15,9 @@ typedef enum {
 } HashEntryState;
 
 typedef struct {
-	void* key;	
+	void* key;
 	void* value;
-	
+
 	HashEntryState state;
 } HashEntry;
 
@@ -26,49 +26,35 @@ typedef struct {
 	size_t capacity;
 	size_t size; // OCCUPIED
 	size_t used; // OCCUPIED + DELETED
-	
+
 	size_t key_size;
 	size_t value_size;
-		
+
 	Hash hash;
-	Equals equals;	
+	Equals equals;
 
 	Destructor key_destroy;
 	Destructor value_destroy;
 } HashTable;
 
-HashTable hash_table_new
-(
+HashTable hash_table_new(
 	size_t key_size,
 	Destructor key_destroy,
 
 	size_t value_size,
 	Destructor value_destroy,
-	
+
 	Hash hash,
-	Equals equals
-);
+	Equals equals);
 
 void hash_table_free(HashTable* ht);
 
-int hash_table_insert
-(
-	HashTable* table,
-	const void* key,
-	const void* value
-);
+int hash_table_insert(
+	HashTable* table, const void* key, const void* value);
 
-void* hash_table_get
-(
-	HashTable* ht,
-	const void* key
-);
+void* hash_table_get(HashTable* ht, const void* key);
 
-int hash_table_remove
-(
-	HashTable* ht,
-	const void* key
-);
+int hash_table_remove(HashTable* ht, const void* key);
 
 
 #endif

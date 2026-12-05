@@ -8,24 +8,49 @@
 
 #include "util/types/u32string.h"
 
-u32string u32string_new() {
+u32string u32string_new(void)
+{
 	u32string string;
 	vector_init(&string.text, sizeof(uint32_t), NULL);
 
 	return string;
 }
 
-u32string u32string_with_capacity(size_t capacity) {
-	u32string string;
+
+// NOTE:
+// GCC -fanalyzer may report a false-positive
+// -Wanalyzer-malloc-leak here
+//
+// The allocated memory is transferred to the caller
+// through the returned u32string structure
+// The caller owns string.text.data and must release it
+//
+// In fact, there is the GCC bug 126831 report which
+// presents an excerpt very similar to the one used here
+// (https://gcc.gnu.org/bugzilla/show_bug.cgi?id=126831)
+u32string u32string_with_capacity(size_t capacity)
+{
+	u32string string = {0};
 	vector_init(&string.text, sizeof(uint32_t), NULL);
 
-	string.text.data = malloc(capacity * sizeof(uint32_t));
+	if (capacity > 0) {
+		if (capacity > SIZE_MAX / sizeof(uint32_t)) {
+			abort();
+		}
+
+		string.text.data = malloc(capacity * sizeof(uint32_t));
+		if (!string.text.data) {
+			abort();
+		}
+	}
+
 	string.text.capacity = capacity;
 
 	return string;
 }
 
-u32string u32string_from_raw(uint32_t* text, size_t size) {
+u32string u32string_from_raw(uint32_t* text, size_t size)
+{
 	u32string string;
 	vector_init(&string.text, sizeof(uint32_t), NULL);
 
@@ -36,15 +61,12 @@ u32string u32string_from_raw(uint32_t* text, size_t size) {
 	return string;
 }
 
-u32string u32string_from_raw_copy(const uint32_t* text, size_t size) {
+u32string u32string_from_raw_copy(const uint32_t* text, size_t size)
+{
 	if (size > 0) {
 		u32string string = u32string_with_capacity(size);
 
-		memcpy(
-			string.text.data,
-			text,
-			size * sizeof (uint32_t)
-		);
+		memcpy(string.text.data, text, size * sizeof(uint32_t));
 
 		string.text.size = size;
 
@@ -57,7 +79,9 @@ u32string u32string_from_raw_copy(const uint32_t* text, size_t size) {
 }
 
 
-u32string u32string_slice(const u32string* string, size_t begin, size_t end) {
+u32string
+u32string_slice(const u32string* string, size_t begin, size_t end)
+{
 	Vector slice = vector_slice(&string->text, begin, end);
 
 	u32string out;
@@ -66,23 +90,23 @@ u32string u32string_slice(const u32string* string, size_t begin, size_t end) {
 	return out;
 }
 
-uint32_t* u32string_into_ptr(u32string* string) {
+uint32_t* u32string_into_ptr(u32string* string)
+{
 	return string->text.data;
 }
-const uint32_t* u32string_into_ptr_const(const u32string* string) {
-	return (const uint32_t*) string->text.data;
+const uint32_t* u32string_into_ptr_const(const u32string* string)
+{
+	return (const uint32_t*)string->text.data;
 }
 
-uint32_t* u32_strstr
-(
+uint32_t* u32_strstr(
 	const uint32_t* haystack,
 	size_t haystack_size,
 	const uint32_t* needle,
-	size_t needle_size
-)
+	size_t needle_size)
 {
 	if (needle_size == 0) {
-		return (uint32_t*) haystack;
+		return (uint32_t*)haystack;
 	}
 
 	if (needle_size > haystack_size) {
@@ -92,62 +116,66 @@ uint32_t* u32_strstr
 	for (size_t i = 0; i <= haystack_size - needle_size; i++) {
 		size_t j = 0;
 
-		while (j < needle_size &&
-			haystack[i + j] == needle[j])
-		{
+		while (j < needle_size && haystack[i + j] == needle[j]) {
 			j++;
 		}
 
 		if (j == needle_size) {
-			return (uint32_t*) (haystack + i);
+			return (uint32_t*)(haystack + i);
 		}
 	}
 
-	return NULL;	
+	return NULL;
 }
 
 
-uint32_t u32string_char(const u32string* string, size_t index) {
-	return *(const uint32_t*) vector_get_const(&string->text, index);
+uint32_t u32string_char(const u32string* string, size_t index)
+{
+	return *(const uint32_t*)vector_get_const(&string->text, index);
 }
 
-void u32string_free(u32string* string) {
+void u32string_free(u32string* string)
+{
 	vector_free(&string->text);
 }
 
-void u32string_destructor(void* ptr) {
+void u32string_destructor(void* ptr)
+{
 	u32string* string = ptr;
 
 	u32string_free(string);
 }
 
 
-void u32string_push(u32string* string, uint32_t c) {
+void u32string_push(u32string* string, uint32_t c)
+{
 	vector_push(&string->text, &c);
 }
 
-void u32string_insert(u32string* string, uint32_t c, size_t index) {
+void u32string_insert(u32string* string, uint32_t c, size_t index)
+{
 	vector_insert(&string->text, index, &c);
 }
 
-void u32string_remove(u32string* string, size_t index, uint32_t* out) {
+void u32string_remove(u32string* string, size_t index, uint32_t* out)
+{
 	vector_remove(&string->text, index, out);
 }
 
-void u32string_replace_char(u32string* string, uint32_t c, size_t index) {
+void u32string_replace_char(
+	u32string* string, uint32_t c, size_t index)
+{
 	vector_replace(&string->text, &c, index);
 }
 
-void u32string_remove_range(u32string* string, size_t begin, size_t end) {
+void u32string_remove_range(
+	u32string* string, size_t begin, size_t end)
+{
 	vector_remove_range(&string->text, begin, end);
 }
 
-void u32string_replace_text_raw
-(
-	u32string* string, 
-	uint32_t* text, 
-	size_t size
-) 
+void u32string_replace_text_raw(
+	u32string* string, uint32_t* text, size_t size)
 {
 	u32string_free(string);
 
@@ -156,12 +184,8 @@ void u32string_replace_text_raw
 	string->text.capacity = size;
 }
 
-void u32string_replace_text_raw_copy
-(
-	u32string* string,
-	const uint32_t* text,
-	size_t size
-)
+void u32string_replace_text_raw_copy(
+	u32string* string, const uint32_t* text, size_t size)
 {
 	if (!string || !text) {
 		return;
@@ -172,17 +196,14 @@ void u32string_replace_text_raw_copy
 	if (size > 0) {
 		u32string_reserve(string, size);
 
-		memcpy(
-			string->text.data,
-			text,
-			size * sizeof (uint32_t)
-		);
+		memcpy(string->text.data, text, size * sizeof(uint32_t));
 
 		string->text.size = size;
 	}
 }
 
-size_t u32string_size(const u32string* string) {
+size_t u32string_size(const u32string* string)
+{
 	return string->text.size;
 }
 
@@ -190,7 +211,8 @@ size_t u32string_size(const u32string* string) {
 // if use_spaces == 0, the returned value will be the number
 // of '\t'. in order to do cursor screen operations, you must
 // multiply that value by tab_size
-size_t u32string_get_indent(const u32string* string, int use_spaces) {
+size_t u32string_get_indent(const u32string* string, int use_spaces)
+{
 	size_t indent = 0;
 	size_t size = u32string_size(string);
 
@@ -205,12 +227,8 @@ size_t u32string_get_indent(const u32string* string, int use_spaces) {
 
 // if use_spaces == 0, indent must be the number of '\t' you want
 // to set at the beginning of the string
-void u32string_set_indent
-(
-	u32string* string, 
-	size_t indent,
-	int use_spaces
-) 
+void u32string_set_indent(
+	u32string* string, size_t indent, int use_spaces)
 {
 	size_t i = 0;
 	size_t size = u32string_size(string);
@@ -232,20 +250,18 @@ void u32string_set_indent
 	}
 
 	memcpy(
-		new_text + indent, 
-		u32string_into_ptr_const(string) + i, 
+		new_text + indent,
+		u32string_into_ptr_const(string) + i,
 		(size - i) * sizeof(*new_text));
 
 	u32string_replace_text_raw(string, new_text, new_size);
 }
 
-ssize_t u32string_find
-(
+ssize_t u32string_find(
 	const u32string* string,
 	size_t from,
 	size_t until,
-	const u32string* pattern
-) 
+	const u32string* pattern)
 {
 	if (!string || !pattern) {
 		return -1;
@@ -277,8 +293,8 @@ ssize_t u32string_find
 		size_t j = 0;
 
 		while (j < pattern->text.size &&
-			  ((uint32_t*) string->text.data)[i + j] ==
-			  ((uint32_t*) pattern->text.data)[j])
+			   ((uint32_t*)string->text.data)[i + j] ==
+				   ((uint32_t*)pattern->text.data)[j])
 		{
 			j++;
 		}
@@ -291,21 +307,21 @@ ssize_t u32string_find
 	return -1;
 }
 
-void u32string_reserve(u32string* string, size_t capacity) {
+void u32string_reserve(u32string* string, size_t capacity)
+{
 	if (capacity <= string->text.capacity) {
 		return;
 	}
 
-	size_t new_capacity = string->text.capacity ? string->text.capacity : 8;
+	size_t new_capacity =
+		string->text.capacity ? string->text.capacity : 8;
 
 	while (new_capacity < capacity) {
 		new_capacity *= 2;
 	}
 
-	uint32_t* new_text = realloc(
-		string->text.data,
-		new_capacity * sizeof(*new_text)
-	);
+	uint32_t* new_text =
+		realloc(string->text.data, new_capacity * sizeof(*new_text));
 
 	if (!new_text) {
 		abort();
@@ -315,12 +331,8 @@ void u32string_reserve(u32string* string, size_t capacity) {
 	string->text.capacity = new_capacity;
 }
 
-void u32string_append_raw
-(
-	u32string* string, 
-	const uint32_t* text, 
-	size_t size
-) 
+void u32string_append_raw(
+	u32string* string, const uint32_t* text, size_t size)
 {
 	if (!string) {
 		return;
@@ -335,17 +347,12 @@ void u32string_append_raw
 	memcpy(
 		u32string_into_ptr(string) + u32string_size(string),
 		text,
-		size  * sizeof(*text)
-	);
+		size * sizeof(*text));
 
 	string->text.size += size;
 }
 
-void u32string_appendu8
-(
-	u32string * string,
-	const char* text
-)
+void u32string_appendu8(u32string* string, const char* text)
 {
 	if (!string || !text || strlen(text) == 0) {
 		return;
@@ -354,16 +361,12 @@ void u32string_appendu8
 	size_t size = strlen(text);
 
 	for (size_t i = 0; i < size; i++) {
-		u32string_push(string, (unsigned char) text[i]);
+		u32string_push(string, (unsigned char)text[i]);
 	}
 }
 
-void u32string_prepend_raw
-(
-	u32string* string,
-	const uint32_t* text,
-	size_t size
-)
+void u32string_prepend_raw(
+	u32string* string, const uint32_t* text, size_t size)
 {
 	if (!string) {
 		return;
@@ -376,27 +379,21 @@ void u32string_prepend_raw
 	u32string_reserve(string, string->text.size + size);
 
 	memmove(
-		(uint32_t*) string->text.data + size,
-		(uint32_t*) string->text.data,
-		string->text.size * sizeof(uint32_t)
-	);
+		(uint32_t*)string->text.data + size,
+		(uint32_t*)string->text.data,
+		string->text.size * sizeof(uint32_t));
 
 	memcpy(
-		(uint32_t*) string->text.data,
-		text,
-		size * sizeof(uint32_t)
-	);
+		(uint32_t*)string->text.data, text, size * sizeof(uint32_t));
 
 	string->text.size += size;
 }
 
-void u32string_insert_range_raw
-(
+void u32string_insert_range_raw(
 	u32string* string,
 	size_t index,
 	const uint32_t* text,
-	size_t count
-)
+	size_t count)
 {
 	if (!string || !text) {
 		return;
@@ -413,23 +410,22 @@ void u32string_insert_range_raw
 	u32string_reserve(string, string->text.size + count);
 
 	memmove(
-		(uint32_t*) string->text.data + (index + count),
-		(uint32_t*) string->text.data + index,
-		(string->text.size - index) * sizeof(uint32_t)
-	);
+		(uint32_t*)string->text.data + (index + count),
+		(uint32_t*)string->text.data + index,
+		(string->text.size - index) * sizeof(uint32_t));
 
 	memcpy(
-		(uint32_t*) string->text.data + index,
+		(uint32_t*)string->text.data + index,
 		text,
-		count * sizeof(uint32_t)
-	);
+		count * sizeof(uint32_t));
 
 	string->text.size += count;
 }
 
-u32string u32string_clone(const u32string* string) {
+u32string u32string_clone(const u32string* string)
+{
 	u32string out = u32string_with_capacity(string->text.capacity);
- 
+
 	for (size_t i = 0; i < u32string_size(string); i++) {
 		u32string_push(&out, u32string_char(string, i));
 	}
@@ -437,18 +433,15 @@ u32string u32string_clone(const u32string* string) {
 	return out;
 }
 
-void u32string_cloner(const void* src, void* dst) {
+void u32string_cloner(const void* src, void* dst)
+{
 	const u32string* str1 = src;
 	u32string* str2 = dst;
 
 	*str2 = u32string_clone(str1);
 }
 
-ssize_t u32string_strstr
-(
-	u32string* haystack, 
-	u32string* needle
-) 
+ssize_t u32string_strstr(u32string* haystack, u32string* needle)
 {
 	if (u32string_is_empty(needle)) {
 		return 0;
@@ -465,7 +458,8 @@ ssize_t u32string_strstr
 		size_t j = 0;
 
 		while (j < needle_size &&
-			u32string_char(haystack, i + j) == u32string_char(needle, j))
+			   u32string_char(haystack, i + j) ==
+				   u32string_char(needle, j))
 		{
 			j++;
 		}
@@ -478,35 +472,38 @@ ssize_t u32string_strstr
 	return -1;
 }
 
-uint32_t* u32string_chr(const u32string* string, uint32_t c) {
+uint32_t* u32string_chr(const u32string* string, uint32_t c)
+{
 	if (!string || u32string_is_empty(string)) {
 		return NULL;
 	}
 
 	for (size_t i = 0; i < u32string_size(string); i++) {
 		if (u32string_char(string, i) == c) {
-			return u32string_into_ptr((u32string*) string) + i;
+			return u32string_into_ptr((u32string*)string) + i;
 		}
 	}
 
 	return NULL;
 }
 
-uint32_t* u32string_rchr(const u32string* string, uint32_t c) {
+uint32_t* u32string_rchr(const u32string* string, uint32_t c)
+{
 	if (!string || u32string_is_empty(string)) {
 		return NULL;
 	}
 
 	for (size_t i = u32string_size(string); i-- > 0;) {
 		if (u32string_char(string, i) == c) {
-			return u32string_into_ptr((u32string*) string) + i;
+			return u32string_into_ptr((u32string*)string) + i;
 		}
 	}
 
 	return NULL;
 }
 
-int u32string_equal(const u32string* a, const u32string* b) {
+int u32string_equal(const u32string* a, const u32string* b)
+{
 	size_t a_size = u32string_size(a);
 	size_t b_size = u32string_size(b);
 
@@ -527,7 +524,8 @@ int u32string_equal(const u32string* a, const u32string* b) {
 	return 1;
 }
 
-int u32string_equaln(const u32string* a, const u32string* b, size_t n) {
+int u32string_equaln(const u32string* a, const u32string* b, size_t n)
+{
 	size_t a_size = u32string_size(a);
 	size_t b_size = u32string_size(b);
 
@@ -544,12 +542,8 @@ int u32string_equaln(const u32string* a, const u32string* b, size_t n) {
 	return 1;
 }
 
-int u32string_equalu32
-(
-	const u32string* a, 
-	const uint32_t* b, 
-	size_t b_size
-)
+int u32string_equalu32(
+	const u32string* a, const uint32_t* b, size_t b_size)
 {
 	size_t a_size = u32string_size(a);
 
@@ -567,16 +561,11 @@ int u32string_equalu32
 		}
 	}
 
-	return 1;	
+	return 1;
 }
 
-int u32string_equalnu32
-(
-	const u32string* a, 
-	const uint32_t* b,
-	size_t b_size, 
-	size_t n
-)
+int u32string_equalnu32(
+	const u32string* a, const uint32_t* b, size_t b_size, size_t n)
 {
 	size_t a_size = u32string_size(a);
 
@@ -590,10 +579,11 @@ int u32string_equalnu32
 		}
 	}
 
-	return 1;	
+	return 1;
 }
 
-int u32string_equalu8(const u32string* a, const char* b) {
+int u32string_equalu8(const u32string* a, const char* b)
+{
 	size_t i = 0;
 	size_t a_size = u32string_size(a);
 
@@ -602,7 +592,7 @@ int u32string_equalu8(const u32string* a, const char* b) {
 			return 0;
 		}
 
-		if (u32string_char(a, i) != (unsigned char) b[i]) {
+		if (u32string_char(a, i) != (unsigned char)b[i]) {
 			return 0;
 		}
 
@@ -612,7 +602,8 @@ int u32string_equalu8(const u32string* a, const char* b) {
 	return 1;
 }
 
-int u32string_equalnu8(const u32string* a, const char* b, size_t n) {
+int u32string_equalnu8(const u32string* a, const char* b, size_t n)
+{
 	size_t a_size = u32string_size(a);
 	size_t b_size = strlen(b);
 
@@ -621,7 +612,7 @@ int u32string_equalnu8(const u32string* a, const char* b, size_t n) {
 	}
 
 	for (size_t i = 0; i < n; i++) {
-		if (u32string_char(a, i) != (unsigned char) b[i]) {
+		if (u32string_char(a, i) != (unsigned char)b[i]) {
 			return 0;
 		}
 	}
@@ -629,7 +620,8 @@ int u32string_equalnu8(const u32string* a, const char* b, size_t n) {
 	return 1;
 }
 
-int u32string_equalpu8(const u32string* a, size_t pos, const char* b) {
+int u32string_equalpu8(const u32string* a, size_t pos, const char* b)
+{
 	size_t i = 0;
 
 	while (b[i]) {
@@ -637,7 +629,7 @@ int u32string_equalpu8(const u32string* a, size_t pos, const char* b) {
 			return 0;
 		}
 
-		if (u32string_char(a, pos + i) != (unsigned char) b[i]) {
+		if (u32string_char(a, pos + i) != (unsigned char)b[i]) {
 			return 0;
 		}
 
@@ -647,12 +639,11 @@ int u32string_equalpu8(const u32string* a, size_t pos, const char* b) {
 	return 1;
 }
 
-size_t u32string_common_prefix(const u32string* a, const u32string* b) {
+size_t u32string_common_prefix(const u32string* a, const u32string* b)
+{
 	size_t a_size = u32string_size(a);
 	size_t b_size = u32string_size(b);
-	size_t min_size = (a_size < b_size)
-		? a_size
-		: b_size;
+	size_t min_size = (a_size < b_size) ? a_size : b_size;
 
 	size_t len = 0;
 
@@ -667,13 +658,11 @@ size_t u32string_common_prefix(const u32string* a, const u32string* b) {
 	return len;
 }
 
-int u32string_is_comment
-(
-	const u32string* string, 
+int u32string_is_comment(
+	const u32string* string,
 	size_t indent,
 	const char* comment_fmt,
-	size_t comment_fmt_size
-) 
+	size_t comment_fmt_size)
 {
 	if (indent + comment_fmt_size > u32string_size(string)) {
 		return 0;
@@ -682,11 +671,13 @@ int u32string_is_comment
 	return u32string_equalpu8(string, indent, comment_fmt);
 }
 
-int u32string_is_empty(const u32string* string) {
+int u32string_is_empty(const u32string* string)
+{
 	return (string->text.size == 0);
 }
 
-long u32string_stol(const u32string* string) {
+long u32string_stol(const u32string* string)
+{
 	long value = 0;
 
 	size_t size = u32string_size(string);
@@ -701,35 +692,39 @@ long u32string_stol(const u32string* string) {
 		text++;
 	}
 
-	return value;	
+	return value;
 }
 
-int u32_isspace(uint32_t cp) {
+int u32_isspace(uint32_t cp)
+{
 	if (cp > UINT8_MAX) {
 		return 0;
 	}
 
-	return isspace((unsigned char) cp) != 0;
+	return isspace((unsigned char)cp) != 0;
 }
 
-int u32_isalpha(uint32_t cp) {
+int u32_isalpha(uint32_t cp)
+{
 	if (cp > UINT8_MAX) {
 		return 0;
 	}
 
-	return isalpha((unsigned char) cp) != 0;
+	return isalpha((unsigned char)cp) != 0;
 }
 
-int u32_isalnum(uint32_t cp) {
+int u32_isalnum(uint32_t cp)
+{
 	if (cp > UINT8_MAX) {
 		return 0;
 	}
 
-	return isalnum((unsigned char) cp) != 0;
+	return isalnum((unsigned char)cp) != 0;
 }
 
 
-int u32_encode(uint32_t cp, char out[4]) {
+int u32_encode(uint32_t cp, char out[4])
+{
 	if (cp <= 0x7F) {
 		out[0] = cp;
 
@@ -759,8 +754,9 @@ int u32_encode(uint32_t cp, char out[4]) {
 	return 4;
 }
 
-int u32_decode(const char* text, size_t size, uint32_t* cp) {
-	const unsigned char* s = (const unsigned char*) text;
+int u32_decode(const char* text, size_t size, uint32_t* cp)
+{
+	const unsigned char* s = (const unsigned char*)text;
 
 	if (!text || !cp || size == 0) {
 		return -1;
@@ -809,23 +805,17 @@ int u32_decode(const char* text, size_t size, uint32_t* cp) {
 		codepoint = (codepoint << 6) | (s[i] & 0x3F);
 	}
 
-	if (codepoint < minimum ||
-		codepoint > 0x10FFFF ||
+	if (codepoint < minimum || codepoint > 0x10FFFF ||
 		(codepoint >= 0xD800 && codepoint <= 0xDFFF))
 	{
 		return -1;
 	}
 
 	*cp = codepoint;
-	return (int) length;
+	return (int)length;
 }
 
-size_t utf8_to_u32
-(
-	const char* text, 
-	uint32_t* out, 
-	size_t out_size
-) 
+size_t utf8_to_u32(const char* text, uint32_t* out, size_t out_size)
 {
 	if (!text || !out) {
 		return 0;
@@ -852,7 +842,8 @@ size_t utf8_to_u32
 	return in;
 }
 
-char* u32string_into_u8(const u32string* string) {
+char* u32string_into_u8(const u32string* string)
+{
 	if (!string) {
 		return NULL;
 	}
@@ -880,7 +871,8 @@ char* u32string_into_u8(const u32string* string) {
 	return out;
 }
 
-u32string u32string_from(const char* text) {
+u32string u32string_from(const char* text)
+{
 	size_t size = strlen(text);
 
 	u32string string = u32string_with_capacity(size);
@@ -892,6 +884,7 @@ u32string u32string_from(const char* text) {
 		int n = u32_decode(text + in, size - in, &cp);
 
 		if (n < 0) {
+			u32string_free(&string);
 			return u32string_new();
 		}
 
@@ -902,7 +895,9 @@ u32string u32string_from(const char* text) {
 	return string;
 }
 
-size_t u32string_print_range(const u32string* string, size_t start, size_t n) {
+size_t
+u32string_print_range(const u32string* string, size_t start, size_t n)
+{
 	if (!string || !string->text.data) {
 		return 0;
 	}
@@ -928,7 +923,7 @@ size_t u32string_print_range(const u32string* string, size_t start, size_t n) {
 		for (size_t i = start; i < start + n; i++) {
 			len = u32_encode(u32string_char(string, i), buf + bytes);
 
-			bytes += (size_t) len;
+			bytes += (size_t)len;
 		}
 
 		write(STDOUT_FILENO, buf, bytes);
@@ -945,33 +940,37 @@ size_t u32string_print_range(const u32string* string, size_t start, size_t n) {
 		for (size_t i = start; i < start + n; i++) {
 			len = u32_encode(u32string_char(string, i), buf + bytes);
 
-			bytes += (size_t) len;
+			bytes += (size_t)len;
 		}
 
 		write(STDOUT_FILENO, buf, bytes);
 
-		free(buf);		
+		free(buf);
 	}
 
 	return bytes;
 }
 
-size_t u32string_print(const u32string* string) {
+size_t u32string_print(const u32string* string)
+{
 	return u32string_print_range(string, 0, u32string_size(string));
 }
 
-size_t u32string_printn(const u32string* string, size_t n) {
+size_t u32string_printn(const u32string* string, size_t n)
+{
 	return u32string_print_range(string, 0, n);
 }
 
-void u32_print_cp(uint32_t cp) {
-    char utf8[4];
-    int len = u32_encode(cp, utf8);
+void u32_print_cp(uint32_t cp)
+{
+	char utf8[4];
+	int len = u32_encode(cp, utf8);
 
-    write(STDOUT_FILENO, utf8, len);
+	write(STDOUT_FILENO, utf8, len);
 }
 
-void u32_print(const uint32_t* string, size_t size) {
+void u32_print(const uint32_t* string, size_t size)
+{
 	if (size == 0) {
 		return;
 	}
@@ -984,14 +983,15 @@ void u32_print(const uint32_t* string, size_t size) {
 	for (size_t i = 0; i < size; i++) {
 		len = u32_encode(string[i], buf + bytes);
 
-		bytes += (size_t) len;
+		bytes += (size_t)len;
 	}
 
 	write(STDOUT_FILENO, buf, bytes);
 }
 
 
-int u32_is_printable(uint32_t cp) {
+int u32_is_printable(uint32_t cp)
+{
 	if (cp > 0x10FFFF) {
 		return 0;
 	}
@@ -1007,12 +1007,20 @@ int u32_is_printable(uint32_t cp) {
 	return 1;
 }
 
-char* u32_to_utf8(const uint32_t* text, size_t len) {
+char* u32_to_utf8(const uint32_t* text, size_t len)
+{
 	if (!text) {
 		return NULL;
 	}
 
+	if (len > (SIZE_MAX - 1) / 4) {
+		return NULL;
+	}
+
 	char* out = malloc(len * 4 + 1);
+	if (!out) {
+		return NULL;
+	}
 
 	size_t out_pos = 0;
 
@@ -1031,10 +1039,11 @@ char* u32_to_utf8(const uint32_t* text, size_t len) {
 	return out;
 }
 
-long u32stol(const u32string* s) {
+long u32stol(const u32string* s)
+{
 	long value = 0;
 
-	uint32_t* end = u32string_into_ptr((u32string*) s);
+	uint32_t* end = u32string_into_ptr((u32string*)s);
 	size_t size = u32string_size(s);
 
 	for (size_t i = 0; i < size; i++) {
@@ -1049,11 +1058,11 @@ long u32stol(const u32string* s) {
 	return value;
 }
 
-void u32cpy
-(
-	uint32_t* dst, size_t dst_size, 
-	const uint32_t* src, size_t src_size
-)
+void u32cpy(
+	uint32_t* dst,
+	size_t dst_size,
+	const uint32_t* src,
+	size_t src_size)
 {
 	if (dst_size < src_size) {
 		return;
@@ -1064,20 +1073,18 @@ void u32cpy
 	}
 }
 
-void u32ncpy
-(
-	uint32_t* dst, size_t dst_size, 
-	const uint32_t* src, size_t src_size,
-	size_t n
-)
+void u32ncpy(
+	uint32_t* dst,
+	size_t dst_size,
+	const uint32_t* src,
+	size_t src_size,
+	size_t n)
 {
 	if (dst_size < src_size) {
 		return;
 	}
 
-	size_t end = (n < src_size)
-		? n
-		: src_size;
+	size_t end = (n < src_size) ? n : src_size;
 
 	for (size_t i = 0; i < end; i++) {
 		dst[i] = src[i];
@@ -1088,7 +1095,8 @@ void u32ncpy
 /// ---  HASH_TABLE CALLBACKS  ---
 
 // djb2
-size_t hash_u32string(const void* ptr) {
+size_t hash_u32string(const void* ptr)
+{
 	const u32string* string = ptr;
 	size_t size = u32string_size(string);
 
@@ -1103,7 +1111,8 @@ size_t hash_u32string(const void* ptr) {
 	return hash;
 }
 
-bool equals_u32string(const void* a, const void* b) {
+bool equals_u32string(const void* a, const void* b)
+{
 	const u32string* str1 = a;
 	const u32string* str2 = b;
 
