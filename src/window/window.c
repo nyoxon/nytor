@@ -159,5 +159,6 @@ void window_update_size(Window* w, TerminalSize* tsize)
 	const u32string* line =
 		vector_get_const(&w->content, w->cursor.pos.y);
 	cursor_clamp(&w->cursor, u32string_size(line), w->content.size);
+	cursor_snap_to_grapheme(&w->cursor, line);
 	window_cursor_update(w);
 }

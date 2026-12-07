@@ -670,10 +670,12 @@ void editor_scroll_left(Editor* editor)
 			file_x,
 			editor_get_actual_file(editor)->file.tab_size);
 
-		uint32_t c = u32string_char(line, file_x);
-
-		size_t width = char_screen_width(
-			c, x, editor_get_actual_file(editor)->file.tab_size);
+		size_t width = grapheme_cluster_width(
+			line,
+			file_x,
+			x,
+			editor_get_actual_file(editor)->file.tab_size,
+			NULL);
 
 		size_t offset = (editor->view.col_offset >= width)
 			? width
@@ -747,15 +749,15 @@ void editor_scroll_right(Editor* editor)
 		return;
 	}
 
-	uint32_t c = u32string_char(line, file_x);
-
 	size_t x = file_to_screen_x(
-		line,
-		editor->view.col_offset,
-		editor_get_actual_file(editor)->file.tab_size);
+		line, file_x, editor_get_actual_file(editor)->file.tab_size);
 
-	size_t width = char_screen_width(
-		c, x, editor_get_actual_file(editor)->file.tab_size);
+	size_t width = grapheme_cluster_width(
+		line,
+		file_x,
+		x,
+		editor_get_actual_file(editor)->file.tab_size,
+		NULL);
 
 	editor->view.col_offset += width;
 

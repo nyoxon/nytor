@@ -4,6 +4,7 @@ PACKAGE_DIR = package
 DEB_PATH = $(PACKAGE)_$(VERSION)_amd64.deb
 
 CC      ?= cc
+PYTHON  ?= python3
 
 
 # normal executable
@@ -140,6 +141,18 @@ $(TARGET_TEST_INTEGRATION): $(SRCS)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SRCS) -o $@ $(LDFLAGS)
 
 test-all: test test-integration
+
+# Regenerate the compact UAX #29 grapheme property tables from unicode17/.
+# The generator needs python3; clang-format is applied when available so the
+# generated header keeps matching `make format-check`.
+unicode-data:
+	$(PYTHON) scripts/gen_unicode_gb.py
+	@if command -v clang-format >/dev/null 2>&1; then \
+		clang-format -i src/util/unicode_gb_data.h; \
+	else \
+		printf '%s\n' \
+			'warning: clang-format not found; generated header left unformatted' >&2; \
+	fi
 
 # Static analysis. Each compiler pass cleans first so objects built with
 # another compiler or another set of flags are not reused.

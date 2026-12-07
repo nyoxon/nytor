@@ -8,6 +8,7 @@
 #include "util/files.h"
 #include "util/types/cursor.h"
 #include "editor/core/prompt.h"
+#include "util/unicode.h"
 
 const char PROMPT_SAVED[] = "saved";
 const char PROMPT_REPLACE[] = "to replace: ";
@@ -238,55 +239,61 @@ void prompt_drawn(
 		size_t screen_x = 0;
 
 		for (size_t i = 0; i < label_size && remaining > 0;) {
-			size_t len = 0;
-			size_t w = grapheme_cluster_width(
-				&pt->label, i, screen_x, 0, &len);
-			if (len == 0) {
-				len = 1;
+			UnicodeCluster cl;
+			if (!unicode_cluster_at(&pt->label, i, screen_x, 0, &cl))
+			{
+				break;
 			}
-			uint32_t c = u32string_char(&pt->label, i);
-			if (screen_x + w <= start) {
-				screen_x += w;
-				i += len;
+			size_t end = screen_x + cl.width;
+			if (end <= start) {
+				screen_x = end;
+				i += cl.len;
 				continue;
 			}
 			if (screen_x >= start + (size_t)remaining) {
 				break;
 			}
-			if (screen_x < start ||
-				screen_x + w > start + (size_t)remaining)
+			UnicodeClusterView v = unicode_cluster_view(
+				screen_x, cl.width, start, start + (size_t)remaining);
+			if (v.clipped || cl.width == 0 ||
+				!u32_is_printable(cl.cp))
 			{
-				size_t left = screen_x < start ? start - screen_x : 0;
-				size_t right_edge = start + (size_t)remaining;
-				size_t right = (screen_x + w > right_edge)
-					? (screen_x + w - right_edge)
-					: 0;
-				size_t vis =
-					(w > left + right) ? (w - left - right) : 0;
-				for (size_t k = 0; k < vis && remaining > 0; k++) {
-					write(STDOUT_FILENO, " ", 1);
-					remaining--;
+				if (cl.width == 0 && !v.clipped) {
+					for (size_t k = 0; k < cl.len; k++) {
+						u32_print_cp(
+							u32string_char(&pt->label, i + k));
+					}
 				}
-				screen_x += w;
-				i += len;
+				else if (
+					!u32_is_printable(cl.cp) && !v.clipped &&
+					cl.width == 2)
+				{
+					char hex[2];
+					static const char* digits = "0123456789ABCDEF";
+					hex[0] =
+						digits[((unsigned char)cl.cp >> 4) & 0xF];
+					hex[1] = digits[((unsigned char)cl.cp) & 0xF];
+					write(STDOUT_FILENO, hex, 2);
+					remaining -= 2;
+				}
+				else {
+					for (size_t k = 0; k < v.visible && remaining > 0;
+						 k++)
+					{
+						write(STDOUT_FILENO, " ", 1);
+						remaining--;
+					}
+				}
+				screen_x = end;
+				i += cl.len;
 				continue;
 			}
-			if (!u32_is_printable(c)) {
-				char hex[2];
-				static const char* digits = "0123456789ABCDEF";
-				hex[0] = digits[((unsigned char)c >> 4) & 0xF];
-				hex[1] = digits[((unsigned char)c) & 0xF];
-				write(STDOUT_FILENO, hex, 2);
-				remaining -= 2;
+			for (size_t k = 0; k < cl.len; k++) {
+				u32_print_cp(u32string_char(&pt->label, i + k));
 			}
-			else {
-				for (size_t k = 0; k < len; k++) {
-					u32_print_cp(u32string_char(&pt->label, i + k));
-				}
-				remaining -= (ssize_t)w;
-			}
-			screen_x += w;
-			i += len;
+			remaining -= (ssize_t)cl.width;
+			screen_x = end;
+			i += cl.len;
 		}
 
 		/* render buf after label in screen columns */
@@ -296,56 +303,62 @@ void prompt_drawn(
 			start > label_screen ? start - label_screen : 0;
 		screen_x = 0;
 		for (size_t i = 0; i < buf_size && remaining > 0;) {
-			size_t len = 0;
-			size_t w = grapheme_cluster_width(
-				&pt->buf, i, screen_x, 0, &len);
-			if (len == 0) {
-				len = 1;
+			UnicodeCluster cl;
+			if (!unicode_cluster_at(&pt->buf, i, screen_x, 0, &cl)) {
+				break;
 			}
-			uint32_t c = u32string_char(&pt->buf, i);
-			if (screen_x + w <= buf_start) {
-				screen_x += w;
-				i += len;
+			size_t end = screen_x + cl.width;
+			if (end <= buf_start) {
+				screen_x = end;
+				i += cl.len;
 				continue;
 			}
 			if (screen_x >= buf_start + (size_t)remaining) {
 				break;
 			}
-			if (screen_x < buf_start ||
-				screen_x + w > buf_start + (size_t)remaining)
+			UnicodeClusterView v = unicode_cluster_view(
+				screen_x,
+				cl.width,
+				buf_start,
+				buf_start + (size_t)remaining);
+			if (v.clipped || cl.width == 0 ||
+				!u32_is_printable(cl.cp))
 			{
-				size_t left =
-					screen_x < buf_start ? buf_start - screen_x : 0;
-				size_t right_edge = buf_start + (size_t)remaining;
-				size_t right = (screen_x + w > right_edge)
-					? (screen_x + w - right_edge)
-					: 0;
-				size_t vis =
-					(w > left + right) ? (w - left - right) : 0;
-				for (size_t k = 0; k < vis && remaining > 0; k++) {
-					write(STDOUT_FILENO, " ", 1);
-					remaining--;
+				if (cl.width == 0 && !v.clipped) {
+					for (size_t k = 0; k < cl.len; k++) {
+						u32_print_cp(u32string_char(&pt->buf, i + k));
+					}
 				}
-				screen_x += w;
-				i += len;
+				else if (
+					!u32_is_printable(cl.cp) && !v.clipped &&
+					cl.width == 2)
+				{
+					char hex[2];
+					static const char* digits = "0123456789ABCDEF";
+					hex[0] =
+						digits[((unsigned char)cl.cp >> 4) & 0xF];
+					hex[1] = digits[((unsigned char)cl.cp) & 0xF];
+					write(STDOUT_FILENO, hex, 2);
+					remaining -= 2;
+				}
+				else {
+					for (size_t k = 0; k < v.visible && remaining > 0;
+						 k++)
+					{
+						write(STDOUT_FILENO, " ", 1);
+						remaining--;
+					}
+				}
+				screen_x = end;
+				i += cl.len;
 				continue;
 			}
-			if (!u32_is_printable(c)) {
-				char hex[2];
-				static const char* digits = "0123456789ABCDEF";
-				hex[0] = digits[((unsigned char)c >> 4) & 0xF];
-				hex[1] = digits[((unsigned char)c) & 0xF];
-				write(STDOUT_FILENO, hex, 2);
-				remaining -= 2;
+			for (size_t k = 0; k < cl.len; k++) {
+				u32_print_cp(u32string_char(&pt->buf, i + k));
 			}
-			else {
-				for (size_t k = 0; k < len; k++) {
-					u32_print_cp(u32string_char(&pt->buf, i + k));
-				}
-				remaining -= (ssize_t)w;
-			}
-			screen_x += w;
-			i += len;
+			remaining -= (ssize_t)cl.width;
+			screen_x = end;
+			i += cl.len;
 		}
 	}
 
@@ -649,4 +662,5 @@ void prompt_handle_normal_input(
 	}
 
 	cursor_clamp(&pt->cursor, u32string_size(&pt->buf), 1);
+	cursor_snap_to_grapheme(&pt->cursor, &pt->buf);
 }

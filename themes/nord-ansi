@@ -1,0 +1,32 @@
+name = "nord-ansi"
+
+[ui]
+normal = { fg = "bright_white", bg = "black" }
+selection = { fg = "black", bg = "bright_cyan" }
+line_number = { fg = "bright_black" }
+line_number_current = { fg = "bright_cyan", bg = "black" }
+status_bar = { fg = "black", bg = "bright_cyan" }
+
+window_border = { fg = "blue", bg = "black" }
+window_text = { fg = "bright_white", bg = "black" }
+window_current_line = { fg = "bright_white", bg = "bright_black" }
+
+[syntax]
+whitespace = { fg = "bright_black" }
+keyword = { fg = "bright_blue", bold }
+comment = { fg = "bright_black" }
+preprocessor = { fg = "bright_cyan" }
+type = { fg = "bright_cyan" }
+lib_type = { fg = "cyan" }
+posix_type = { fg = "cyan" }
+constant = { fg = "bright_magenta" }
+number = { fg = "bright_magenta" }
+string = { fg = "bright_green" }
+char = { fg = "green" }
+operator = { fg = "bright_white" }
+punctuation = { fg = "bright_white" }
+function = { fg = "bright_blue", bold }
+method_or_attrib = { fg = "cyan" }
+lib_function = { fg = "blue", bold }
+posix = { fg = "blue", bold }
+specifier = { fg = "bright_magenta" }

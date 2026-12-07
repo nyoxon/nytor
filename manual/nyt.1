@@ -1,7 +1,7 @@
 .TH NYTOR 1 "18 October 2026" "nytor 1.3.1" "User Commands"
 
 .SH NAME
-nytor \- terminal text editor
+nyt \- terminal text editor
 
 .SH SYNOPSIS
 .B nyt
@@ -13,367 +13,292 @@ is a terminal-based text editor.
 
 .SH OPTIONS
 .TP
-.B \-h, \-\-help
+.BR \-h , \ \-\-help
 Display the help message.
 
 .TP
-.B \-r, \-\-readonly
-Open the passed files as readonly. If no file is passed, the empty buffer created will not be readonly.
+.BR \-r , \ \-\-readonly
+Open the passed files as read-only. If no file is passed, the empty buffer
+created will not be read-only.
 
 .TP
-.B \-c, \-\-config
+.BR \-c , \ \-\-config
 Open the first available configuration file.
 
 .TP
-.B \-d, \-\-debug
-Enables debug mode.
+.BR \-d , \ \-\-debug
+Enable debug mode.
 
 .TP
-.B \-v, \-\-version
+.BR \-v , \ \-\-version
 Display version information.
 
 .SH FILES
-.TP
-The files really need to be files, directories are not supported.
+Directories are not supported; all arguments that name files must refer to
+files.
 
 .SH MOUSE INTERACTION
-.TP
-You can use the LEFT/RIGHT click to move the cursor around and the
-.br
-.B
-SCROLL to move up or down.
+Use the left or right mouse button to move the cursor. Use the scroll wheel
+to move up or down.
 
 .SH DEFAULT KEYBINDS
-.TP
-.B ARROW_UP 
+.TP 36
+.B ARROW_UP
 Move the cursor up.
 
-.TP
-.B ARROW_DOWN 
+.TP 36
+.B ARROW_DOWN
 Move the cursor down.
 
-.TP
-.B ARROW_RIGHT 
+.TP 36
+.B ARROW_RIGHT
 Move the cursor right.
 
-.TP
-.B ARROW_LEFT 
+.TP 36
+.B ARROW_LEFT
 Move the cursor left.
 
-.TP
+.TP 36
 .B Ctrl\-S
 Save the current file.
 
-.TP
+.TP 36
 .B Ctrl\-Q
-QUIT the editor.
+Quit the editor.
 
-.TP
+.TP 36
 .B Alt\-Q
-FORCE QUIT the editor.
+Force quit the editor.
 
-.TP
+.TP 36
 .B Ctrl\-F
-FIND a PATTERN (sensitive case, has SELECTION_BEHAVIOR).
+Find a pattern (case-sensitive; uses selection behavior).
 
-.TP
+.TP 36
 .B Ctrl\-R
-SELECT a word or find the next MATCH.
+Select a word or find the next match.
 
-.TP
+.TP 36
 .B Ctrl\-G
-GOTO a line or a file.
-.br
-.B goto -> goes to the first line.
-.br
-.B goto numb > 0 -> goes to line number "numb"
-.br
-.B goto 0 -> goes to the last line.
-.br
-.B goto numb > file size -> goes to the last line.
-.br
-.B goto PATTERN -> goes to the file with name equals to PATTERN.
+Go to a line or a file. Entering the command without an argument goes to the
+first line. A positive line number goes to that line; \fB0\fP or a number
+greater than the file size goes to the last line. A pattern goes to the file
+whose name matches the pattern.
 
-.TP
-.B Ctrl\-Space Start or end a SELECTION.
-.br
-.B Use the arrows in order to expand the selection.
-.br
-.B Any command that changes the cursor position also expand the selection.
-.br
-.B By default, you can also start/end a selection using the
-.br
-.B MOUSE RIGHT CLICK and expand it using the MOUSE LEFT CLICK.
-.br
-.B You can change the behavior of the MOUSE LEFT CLICK in the config file.
-.br
-.B If line numbering is being rendered and you click a line number,
-.br
-.B the corresponding line will be selected.
+.TP 36
+.B Ctrl\-Space
+Start or end a selection. Use the arrow keys to expand it. Commands that move
+the cursor also expand the selection. By default, you can also start or end a
+selection with the right mouse button and expand it with the left mouse button.
+You can change the left mouse button behavior in the configuration file. If
+line numbers are displayed, clicking a line number selects the corresponding
+line.
 
-.TP
+.TP 36
 .B Ctrl\-A
-SELECT all the file.
+Select the entire file.
 
-.TP
+.TP 36
 .B Ctrl\-L
-SELECT a line.
+Select a line.
 
-.TP
+.TP 36
 .B Alt\-D
-MOVE the cursor to the beginning of the line.
+Move the cursor to the beginning of the line.
 
-.TP
+.TP 36
 .B Ctrl\-D
-MOVE the cursor to the end of the line.
+Move the cursor to the end of the line.
 
-.TP
+.TP 36
 .B Ctrl\-Shift\-ARROW_RIGHT
-MOVE the cursor right between words.
+Move the cursor right by words.
 
-.TP
+.TP 36
 .B Ctrl\-Shift\-ARROW_LEFT
-MOVE the cursor left between words.
+Move the cursor left by words.
 
-.TP
+.TP 36
 .B Ctrl\-Alt\-ARROW_RIGHT
-MOVE the cursor right between fullwords.
+Move the cursor right by full words.
 
-.TP
+.TP 36
 .B Ctrl\-Alt\-ARROW_LEFT
-MOVE the cursor left between fullwords.
+Move the cursor left by full words.
 
-.TP
+.TP 36
 .B Ctrl\-Shift\-ARROW_UP
-MOVE selection up.
+Move the selection up.
 
-.TP
+.TP 36
 .B Ctrl\-Shift\-ARROW_DOWN
-MOVE selection down.
+Move the selection down.
 
-.TP
+.TP 36
 .B Ctrl\-ARROW_RIGHT
-SCROLL right.
+Scroll right.
 
-.TP
+.TP 36
 .B Ctrl\-ARROW_LEFT
-SCROLL left.
+Scroll left.
 
-.TP
+.TP 36
 .B Ctrl\-ARROW_UP
-SCROLL up.
+Scroll up.
 
-.TP
+.TP 36
 .B Ctrl\-ARROW_DOWN
-SCROLL down.
+Scroll down.
 
-.TP
+.TP 36
 .B Alt\-ARROW_UP
-SCROLL TERMINAL_SIZE up.
+Scroll up by one terminal screen.
 
-.TP
+.TP 36
 .B Alt\-ARROW_DOWN
-SCROLL TERMINAL_SIZE down.
+Scroll down by one terminal screen.
 
-.TP
+.TP 36
 .B Ctrl\-U
-DELETE from the cursor left.
+Delete from the cursor to the left.
 
-.TP
+.TP 36
 .B Alt\-U
-DELETE from the cursor right.
+Delete from the cursor to the right.
 
-.TP
+.TP 36
 .B Ctrl\-P
-INDENT a line or selection (has SELECTION_BEHAVIOR).
+Indent a line or selection (uses selection behavior).
 
-.TP
+.TP 36
 .B Ctrl\-O
-UNINDENT a line or selection (has SELECTION_BEHAVIOR).
+Unindent a line or selection (uses selection behavior).
 
-.TP
+.TP 36
 .B Ctrl\-K
-COMMENT or uncomment a line or selection (has SELECTION/PLUGIN BEHAVIOR).
+Comment or uncomment a line or selection (uses selection and plugin behavior).
 
-.TP
+.TP 36
 .B Ctrl\-C
-COPY a selection into the clipboard.
+Copy the selection to the clipboard.
 
-.TP
+.TP 36
 .B Ctrl\-V
-PASTE the clipboard.
+Paste from the clipboard.
 
-.TP
+.TP 36
 .B Ctrl\-X
-REPLACE a PATTERN with another PATTERN (has SELECTION_BEHAVIOR).
-.br
-.B
-If the second PATTERN is empty, the matches of the first one will be deleted.
+Replace a pattern with another pattern (uses selection behavior). If the
+second pattern is empty, matches of the first pattern are deleted.
 
-.TP
+.TP 36
 .B Ctrl\-N
-Open the prompt command.
+Open the command prompt.
 
-.TP
+.TP 36
 .B Ctrl\-B
 Create a PTY.
 
-.TP
+.TP 36
 .B Alt\-B
-SUSPEND the program.
+Suspend the program.
 
-.TP
+.TP 36
 .B Ctrl\-T
-Create a new, untitled and empty file.
+Create a new, untitled, empty file.
 
-.TP
+.TP 36
 .B Ctrl\-W
 Close the current file.
 
-.TP
+.TP 36
 .B Alt\-W
 Force close the current file.
 
-.TP
+.TP 36
 .B Alt\-ARROW_LEFT
-Change to the prev file.
+Switch to the previous file.
 
-.TP
+.TP 36
 .B Alt\-ARROW_RIGHT
-Change to the next file.
+Switch to the next file.
 
-.TP
+.TP 36
 .B Alt\-T
-Render a visual representation of the spaces and tabs.
+Display a visual representation of spaces and tabs.
 
-.TP
+.TP 36
 .B Ctrl\-Z
-Undo the last UNDOABLE action.
+Undo the last undoable action.
 
-.TP
+.TP 36
 .B Ctrl\-Y
-Redo the last readoable action.
+Redo the last redoable action.
 
 .SH UNDOABLE ACTIONS
-Practically any (internal) operation that modifies the file is considered
-.br
-undoable/redoable.
-
+Practically any internal operation that modifies the file can be undone or
+redone.
 .SH PATTERN FORMAT
-.TP
-If the pattern has spaces, delimit it in quotation marks.
-.TP 
-If the pattern does not have any spaces, the use of quotation marks is optional.
-.TP
-If the pattern has quotation marks (") or (\\), escape these characters
-.br 
-.B
-using \\ and you also need to delimit it using quotation marks.
-.TP
-Example: main, "main", "main (void)", "main\\"", "\\\\main\\""
+.PP
+If a pattern contains spaces, enclose it in quotation marks. Quotation marks
+are optional when the pattern contains no spaces.
+.PP
+If the pattern contains a quotation mark or a backslash, escape that character
+with a backslash and enclose the pattern in quotation marks.
+.PP
+Examples: main, "main", "main (void)", "main\\\"", "\\\\main\\\"".
 
 .SH PROMPT OR STATUS BAR
-.B
-By using the ACTION_OPEN_CMD keybind (Ctrl\-N by default), a prompt opens on the last line of the file.
-.br
-.TP
-You can write a lot of commands. Use the 'help' command to see all of
-them.
-.TP
-Some of them essentially replicate what certain keybinds already
-.br
-.B
-do, but with a different interface, while other are exclusive to the prompt.
-.br
-.TP
-You can move the cursor within the prompt in basically, but no equal,
-.br
-.B
-the same way as in the editor.
-.TP
-You can use the ACTION_QUIT (Ctrl\-Q by default) to close the prompt.
-.TP
-Some system messages are presented from the prompt; they will
-.br
-.B
-disapper as soon as you interact with the editor.
-.TP
-There is an AUTOCOMPLETE system within the prompt and you can use it
-.br
-.B
-pressing TAB. If there is more than one option, a WINDOW will be
-.br.
-.B
-created containing all of them.
-.br
-.B
-If you try to AUTOCOMPLETE the first word, the program will try
-.br
-.B
-to complete a prompt command; otherwise, it will try to complete
-.br
-.B
-a file or directory.
+.PP
+Pressing the ACTION_OPEN_CMD keybind (Ctrl\-N by default) opens a prompt on
+the last line of the file. Enter `help` to see the available commands.
+.PP
+Some prompt commands replicate keybinds with a different interface; others
+are only available in the prompt. Cursor movement in the prompt is similar to
+cursor movement in the editor.
+.PP
+Use the ACTION_QUIT keybind (Ctrl\-Q by default) to close the prompt. System
+messages shown in the prompt disappear as soon as you interact with the editor.
+.PP
+The prompt supports autocomplete with TAB. When several completions are
+available, a window lists them. For the first word, autocomplete suggests a
+prompt command; otherwise, it suggests a file or directory.
 
 .SH WINDOW
-.TP
-Some commands may open an interactive window in the editor containing
-.br
-.B
-content related to the command that opened it.
-.br
-.TP
-You can move the cursor within that window in basically, but no equal,
-.br
-.B
-the same way as in the editor.
-.TP
-You can select a line (option) by pressing SPACE, ENTER, TAB or
-.br
-.B
-MOUSE LEFT CLICK (in the last case, if the line is not selected
-.br
-.B
-beforehand, a double-click will be necessary.
-.TP
-You can close a window using the ACTION_QUIT (Ctrl\-Q default) keybind.
-
-.TP
-You can click the top or bottom edges of a window to scroll the window's content
-
+.PP
+Some commands open an interactive window containing related content. Cursor
+movement in the window is similar to cursor movement in the editor.
+.PP
+Select a line (option) with SPACE, ENTER, TAB, or the left mouse button. If
+the line is not already selected, a double-click is required.
+.PP
+Close a window with the ACTION_QUIT keybind (Ctrl\-Q by default). Click the
+top or bottom edge of a window to scroll its contents.
 
 .SH SELECTION BEHAVIOR
-.TP
-Some commands have their range limited or behavior changed if there is an active selection. They are:
-.br
-.B
+.PP
+When a selection is active, these commands may have a limited range or changed
+behavior:
+.IP \(bu 2
 FIND
-.br
-.B
+.IP \(bu 2
 REPLACE
-.br
-.B
+.IP \(bu 2
 INDENT
-.br
-.B
+.IP \(bu 2
 UNINDENT
-.br
-.B
+.IP \(bu 2
 COMMENT
-.br
-.B
+.IP \(bu 2
 SELECT_LINE
 
 .SH PLUGIN BEHAVIOR
-.TP
-Some commands only work if there is a language plugin being used. They are:
-.br
-.B
+.PP
+These commands require an active language plugin:
+.IP \(bu 2
 COMMENT
-.br
-.B
+.IP \(bu 2
 BLOCK (cmd)
-
 
 .SH FILES
 .TP
@@ -382,7 +307,7 @@ User configuration directory.
 
 .SH CONFIGURATION
 
-.TP
+.TP 28
 This section contains information to help you create and configure
 .br
 a configuration file.
@@ -397,7 +322,7 @@ That directory is the directory where themes, plugins and the config file
 .br
 are located:
 .br
-.TP
+.TP 28
 /home/user/.config/nytor/
 .br
 ├── config.ny
@@ -412,7 +337,7 @@ are located:
 .br
 .br
 .SS FILE FORMAT
-.TP
+.TP 28
 If config.ny exists, it must have exactly this format:
 .br
 .br
@@ -432,7 +357,7 @@ If config.ny exists, it must have exactly this format:
 .br
 └────────────────┘
 .br
-.TP
+.TP 28
 If one of the sections or config/keybind within them is omitted,
 .br
 the corresponding default value will be used
@@ -440,147 +365,82 @@ the corresponding default value will be used
 .SS CONFIGS AND KEYBINDS FORMAT
 .br
 .SS UI
-.br
-The format of a config within the [ui] section is:
-.br
-.TP
+The format of a configuration entry in the [ui] section is:
+.PP
+.nf
 config = value
-.br
-.TP
-Here are all the options and their possible values:
-.br
-.TP
-shell = "auto"/"name_of_shell"
-.br
-	defines the shell to be used when invoking the 'terminal'
-.br
-	command within the editor.
-.br
-	if the value is "auto", the program will attempt to
-.br
-	use the user's default shell (ie, the value of $SHELL)
-.br
-		default value = "auto"
-.br
-.TP
-theme = "name_of_theme"
-.br
-	the color palette that will be used inside the program
-.br
-	you can temporarily change it using the 'themes' command
-.br
-		default = "default"
-.TP
-tab_size = value
-.br
-	default tab_size used in the program
-.br
-	you can temporarily change it using the 'set' command
-.br
-		default = 4
-.TP
-auto_save_quit = true/false
-.br
-	defines whether the editor saves the file automatically
-.br
-	see the man page of the 'quit' and 'quits' command
-.br
-		default = false
-.TP
-use_spaces = true/false
-.br
-	defines whether the tab inserted will consist of spaces
-.br
-	or tabs
-.br
-	you can temporarily change it using the 'set' command
-.br
-		default = false
-.TP
-line_numbers = true/false
-.br
-	defines whether the line numbering will be rendered
-.br
-	you can temporarily change it using the 'set' command
-.br
-		default = true
-.TP
-show_tabs = true/false
-.br
-	defines whether a visual representation of the spaces and
-.br
-	tabs will be rendered
-.br
-	you can temporarily change it using the 'set' command
-.br
-		default = false
-.TP
-cursor_style = 
-.br
-default
-.br
-steady_bar
-.br
-blinking_bar
-.br
-steady_block
-.br
-blinking_block
-.br
-steady_underline
-.br
-blinking_underline
-.br
-	the cursor style that will be used insed the program
-.br
-		default = default
-.TP
-cursor_follow_scroll = true/false
-.br
-	defines whether the cursor will be delimited by the terminal
-.br
-	while scrolling
-.br
-		default = true
+.fi
+.PP
+The available options are:
+.TP 40
+.B shell = "auto"/"name_of_shell"
+Select the shell used by the `terminal` command. The default, `auto`, uses
+the user's default shell (the value of $SHELL).
+.TP 40
+.B theme = "name_of_theme"
+Select the color palette. The default is `default`. The `themes` command can
+change it temporarily.
+.TP 40
+.B tab_size = value
+Set the tab size. The default is 4. The `set` command can change it temporarily.
+.TP 40
+.B auto_save_quit = true/false
+Choose whether the editor saves automatically on quit. The default is false.
+See the `quit` and `quits` commands.
+.TP 40
+.B use_spaces = true/false
+Choose whether tabs insert spaces instead of tab characters. The default is
+false. The `set` command can change it temporarily.
+.TP 40
+.B line_numbers = true/false
+Choose whether to display line numbers. The default is true. The `set` command
+can change it temporarily.
+.TP 40
+.B show_tabs = true/false
+Choose whether to display spaces and tabs visibly. The default is false. The
+`set` command can change it temporarily.
+.TP 40
+.B cursor_style
+Choose the cursor style. The default is `default`.
+.IP \(bu 2
+`default`
+.IP \(bu 2
+`steady_bar` or `blinking_bar`
+.IP \(bu 2
+`steady_block` or `blinking_block`
+.IP \(bu 2
+`steady_underline` or `blinking_underline`
+.TP 40
+.B cursor_follow_scroll = true/false
+Choose whether the cursor stays within the terminal while scrolling. The
+default is true.
+.TP 40
+.B select_line_selects_next = true/false
+Choose whether selecting a line also selects the start of the next line. The
+default is true.
+.TP 40
+.B left_click_end_selection = true/false
+Choose whether a left click ends an active selection. The default is false.
+.TP 40
+.B use_autocomplete = true/false
+Choose whether to use the built-in autocomplete system.
+.PP
+Changes made with `set` or `themes` are temporary and are discarded when the
+program closes.
 
-.TP
-select_line_selects_next = true
-.br
-	defines whether the select line operation should select the start
-.br
-	of the next line
-.br
-		default = true
-
-.TP
-left_click_end_selection = true/false
-.br
-	defines whether the mouse button left click will end an active
-.br
-	selection
-.br
-		default = false
-.TP
-use_autocomplete = true/false
-.br
-	defines whether the inner autocomplete system should be used
-.TP
-Note : "change temporarily" means that the changes will be discarded when
-.br
-closing the program.
 .SS KEYBINDS
 .br
 The format of a keybind is:
 .br
 action = "keybind", where keybind = "mod1 + mod2 + ... + key/arrow"
 or action = "none" to permanently unbind an action.
-.TP
+.TP 28
 key must be an ascii character with the exception of escapes
-.TP
+.TP 28
 arrow must be an arrow direction (right/left/up/down)
-.TP
+.TP 28
 mod must be ctrl/shift/alt
-.TP
+.TP 28
 These are all the possible actions:
 .br
 save
@@ -666,20 +526,20 @@ scroll_down
 scroll_terminal_up
 .br
 scroll_terminal_down
-.TP
+.TP 28
 Example: scroll_up = "ctrl+t"
 
 .SS PLUGINS
 For now, there are only language plugins.
-.TP
+.TP 28
 In order to add a language plugin:
 .br
 	language = lang_name
-.TP
+.TP 28
 An warning message will be displayed after starting the program
 .br
 if any kind of error loading the plugin has occured.
-.TP
+.TP 28
 Unlike other configurations, you can repeat the 'language' option.
 .br
 Indeed, that is how you add multiple language plugins:
@@ -687,7 +547,7 @@ Indeed, that is how you add multiple language plugins:
 	language = lang1
 .br	
 	language = lang2
-.TP
+.TP 28
 Whenever the editor opens a new file, the program will attempt
 .br
 to decide the language plugin to be used based on the file extension
@@ -695,28 +555,28 @@ to decide the language plugin to be used based on the file extension
 and on the reserved names defined by the plugin, stopping at the
 .br
 first valid one.
-.TP
+.TP 28
 The note above is important because someone might put:
 .br
 language = c
 .br
 language = cpp
-.TP
+.TP 28
 To find that the plugin used when opening a .h file is the c one.
-.TP
+.TP 28
 You can see which plugin the editor is using for the actual file
 .br
 using the 'show' command.
-.TP
+.TP 28
 You can change the plugin the editor uses for the actual file
 .br
 using the 'set' command.
-.TP
+.TP 28
 Note: see examples of config.ny in github.com/nyoxon/nytor";
 
 .SH THEMES
 This section contain information to help you create a theme file.
-.TP
+.TP 28
 All theme files must be in /home/user/.config/nytor/themes and you
 .br
 can use the 'themes' command to see the available themes and change
@@ -724,14 +584,14 @@ can use the 'themes' command to see the available themes and change
 the current one temporarily. To make the theme permanent, you must
 .br
 place it in config.ny
-.TP
+.TP 28
 Suppose you create the theme file "my_theme":
-.TP
+.TP 28
 /home/user/.config/nytor/themes/
 .br
 ├── my_theme
 .br
-.TP
+.TP 28
 The file must contain the following:
 .br
 ┌─────────────────────┐
@@ -747,10 +607,10 @@ The file must contain the following:
 │*** syntax colors ***│
 .br
 └─────────────────────┘
-.TP
+.TP 28
 Note: "name" must be exactly the filename.
 .SS COLOR FORMAT
-.TP
+.TP 28
 A color is composed of:
 .br
 fg (the color of the text)
@@ -758,11 +618,11 @@ fg (the color of the text)
 bg (the background color of the text)
 .br
 modifiers (italic, bold, reverse etc)
-.TP
+.TP 28
 A color has the following format:
 .br
 color = { fg = "RGB/ANSI", bg = "RGB/ANSI", mod1, mod2, ... }
-.TP
+.TP 28
 For a RGB color, you have two formats:
 .br
 \- (r, g, b), where 0 <= r, g, b <= 255
@@ -770,7 +630,7 @@ For a RGB color, you have two formats:
 \- #rrggbb, a hexadecimal value where the '#' must be written
 .br
 Both formats must be in quotation marks.
-.TP
+.TP 28
 For ANSI color, you have the following options:
 .br
 black
@@ -808,7 +668,7 @@ bright_white
 default (terminal color)
 .br
 You also need to put the color between quotation marks.
-.TP
+.TP 28
 For modifiers you have:
 .br
 bold
@@ -822,14 +682,14 @@ reverse
 dim		(the terminal emulator may ignore)
 .br
 You don't need to put the modifier between quotation marks.
-.TP
+.TP 28
 Example of a valid color: normal = { fg = "red", bg = "#123456", italic, bold }
-.TP
+.TP 28
 Note: if fg or bg component is omitted, a default color will be used.
-.TP
+.TP 28
 Note: if modifier component is omitted, no modifier will be used.
 .SS UI
-.TP
+.TP 28
 These are all the colors you can change for the editor UI:
 .br
 normal (color of the normal text and background)
@@ -849,10 +709,10 @@ window_border
 window_text
 .br
 window_current_line
-.TP
+.TP 28
 Note: if a color is omitted, a default color will be used.
 .SS SYNTAX
-.TP
+.TP 28
 These colors will be used when using a lexer plugin:
 .br
 keyword
@@ -888,9 +748,9 @@ lib_function
 posix
 .br
 specifier
-.TP
+.TP 28
 Note: if a color is omitted, a default color will be used.
-.TP
+.TP 28
 See examples of theme files in github.com/nyoxon/nytor
 
 .SH LANGUAGE PLUGINS
@@ -903,7 +763,7 @@ and some internal implementation (ex: nytor/plugins/c/lexer/c_lexer.*)
 .br
 (github.com/nyoxon/nytor)
 
-.TP
+.TP 28
 A language plugin defines:
 .br
 \- The extensions and reserved names.
@@ -918,7 +778,7 @@ A language plugin defines:
 .br
 \- What is a word.
 
-.TP
+.TP 28
 At this stage of the program, it's worth noting that the API was
 .br
 designed primarily to support languages that have syntax
@@ -928,22 +788,22 @@ similar to C, though creating a plugin for a interpreted or high-level
 language like Python is not impossible.
 
 .SS WHAT IS MANDATORY
-.TP
+.TP 28
 The only thing that needs to be public in your implementation is a function
 .br
 that returns a pointer to a plugin 'object':
 
-.TP
+.TP 28
 typedef const struct language_plugin* (*plugin_init_t)(void);
 
-.TP
+.TP 28
 For example, in the mylang plugin:
-.TP
+.TP 28
 const struct language_plugin *plugin_init(void) {return &mylang_plugin;}
 
-.TP
+.TP 28
 However, internally you must also have the following structs implemented:
-.TP
+.TP 28
 struct pair {
 .br
 	char open;
@@ -956,7 +816,7 @@ struct pair {
 .br
 };
 
-.TP
+.TP 28
 struct language_rules {
 .br
 	const struct pair* pairs;
@@ -971,7 +831,7 @@ struct language_rules {
 .br
 };
 
-.TP
+.TP 28
 struct language_plugin {
 .br
 	const char* name;
@@ -990,9 +850,9 @@ struct language_plugin {
 .br
 };
 
-.TP
+.TP 28
 If you will implement a lexer, you also need to implement this:
-.TP
+.TP 28
 struct lexer {
 .br
 	size_t (*tokenize_line)(
@@ -1018,7 +878,7 @@ struct lexer {
 	void (*reset)(struct lexer*);
 .br
 };
-.TP
+.TP 28
 From this point on, you can implement the plugin (how to detected
 .br
 keywords, types, functions etc) pretty much however

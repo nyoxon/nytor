@@ -23,5 +23,6 @@ int test_terminal_parser(void);
 int test_editor_misc(void);
 int test_autocomplete(void);
 int test_editor_interaction(void);
+int test_unicode_gb(void);
 
 #endif

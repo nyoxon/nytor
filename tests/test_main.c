@@ -24,6 +24,11 @@ int main(void) {
 	}
 	fprintf(stdout, "PASS editor data structures and Unicode cursor\n");
 
+	if (test_unicode_gb() != 0) {
+		return 1;
+	}
+	fprintf(stdout, "PASS UAX #29 grapheme boundaries (Unicode 17.0.0)\n");
+
 	if (test_editor_files() != 0) {
 		return 1;
 	}

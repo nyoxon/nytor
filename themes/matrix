@@ -1,0 +1,32 @@
+name = "matrix"
+
+[ui]
+normal = { fg = "bright_green", bg = "black" }
+selection = { fg = "black", bg = "bright_green" }
+line_number = { fg = "green" }
+line_number_current = { fg = "bright_white", bg = "green" }
+status_bar = { fg = "black", bg = "bright_green" }
+
+window_border = { fg = "green", bg = "black" }
+window_text = { fg = "bright_green", bg = "black" }
+window_current_line = { fg = "bright_green", bg = "bright_black" }
+
+[syntax]
+whitespace = { fg = "bright_black" }
+keyword = { fg = "bright_green", bold }
+comment = { fg = "green" }
+preprocessor = { fg = "bright_white" }
+type = { fg = "bright_cyan" }
+lib_type = { fg = "cyan" }
+posix_type = { fg = "cyan" }
+constant = { fg = "bright_yellow" }
+number = { fg = "bright_yellow" }
+string = { fg = "green" }
+char = { fg = "bright_green" }
+operator = { fg = "bright_white" }
+punctuation = { fg = "green" }
+function = { fg = "bright_white", bold }
+method_or_attrib = { fg = "bright_cyan" }
+lib_function = { fg = "white", bold }
+posix = { fg = "white", bold }
+specifier = { fg = "bright_yellow" }

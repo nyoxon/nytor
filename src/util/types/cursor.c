@@ -1,7 +1,6 @@
-// #define _GNU_SOURCE
-#include <wchar.h>
-
 #include "util/types/cursor.h"
+
+#include "util/unicode.h"
 
 // certains conditions must be satisfied for the program to work
 // specifically, c != NULL.
@@ -59,112 +58,59 @@ void cursor_clamp(Cursor* c, size_t line_size, size_t line_count)
 	}
 }
 
-// Grapheme-lite helpers: intentionally small heuristic (no external Unicode
-// library). The goal is to keep cursor/render/scroll consistent, not to fully
-// implement UAX #29 or terminal-specific emoji rendering.
-static int unicode_is_cluster_continuation(uint32_t cp)
+void cursor_snap_to_grapheme(Cursor* c, const u32string* line)
 {
-	if ((cp >= 0x0300 && cp <= 0x036F) ||
-		(cp >= 0x1AB0 && cp <= 0x1AFF) ||
-		(cp >= 0x1DC0 && cp <= 0x1DFF) ||
-		(cp >= 0x20D0 && cp <= 0x20FF) ||
-		(cp >= 0xFE20 && cp <= 0xFE2F))
-	{
-		return 1; /* combining marks */
+	if (!c || !line) {
+		return;
 	}
 
-	if ((cp >= 0xFE00 && cp <= 0xFE0F) ||
-		(cp >= 0xE0100 && cp <= 0xE01EF))
-	{
-		return 1; /* variation selectors */
+	size_t size = u32string_size(line);
+	if (c->pos.x > size) {
+		c->pos.x = size;
 	}
 
-	if (cp == 0x200D || cp == 0x200C) {
-		return 1; /* ZWJ / ZWNJ */
+	if (c->pos.x == 0 || c->pos.x >= size) {
+		return;
 	}
 
-	if (cp >= 0x1F3FB && cp <= 0x1F3FF) {
-		return 1; /* skin tone modifiers */
+	size_t i = 0;
+	while (i < size) {
+		size_t next = unicode_next_grapheme(line, i);
+
+		if (next <= i || next > size) {
+			c->pos.x = i;
+			return;
+		}
+
+		if (c->pos.x == i) {
+			return;
+		}
+
+		if (c->pos.x < next) {
+			/* Inside a cluster: snap to cluster start. */
+			c->pos.x = i;
+			return;
+		}
+
+		i = next;
 	}
 
-	if (cp == 0x20E3) {
-		return 1; /* combining enclosing keycap */
-	}
-
-	return 0;
-}
-
-static int unicode_cluster_forces_wide(uint32_t cp)
-{
-	return cp == 0xFE0F || cp == 0x200D;
+	c->pos.x = size;
 }
 
 size_t grapheme_next(const u32string* line, size_t index)
 {
-	size_t size = u32string_size(line);
-
-	if (index >= size) {
-		return size;
-	}
-
-	size_t i = index + 1;
-	while (i < size &&
-		   unicode_is_cluster_continuation(u32string_char(line, i)))
-	{
-		i++;
-	}
-
-	return i;
+	return unicode_next_grapheme(line, index);
 }
 
 size_t grapheme_prev(const u32string* line, size_t index)
 {
-	size_t size = u32string_size(line);
-
-	if (index == 0 || size == 0) {
-		return 0;
-	}
-
-	if (index > size) {
-		index = size;
-	}
-
-	size_t i = index - 1;
-	while (i > 0 &&
-		   unicode_is_cluster_continuation(u32string_char(line, i)))
-	{
-		i--;
-	}
-
-	return i;
-}
-
-static size_t unicode_width(uint32_t c)
-{
-	int w = wcwidth((wchar_t)c);
-
-	if (w < 0) {
-		return 1;
-	}
-
-	return (size_t)w;
+	return unicode_prev_grapheme(line, index);
 }
 
 size_t char_screen_width(uint32_t c, size_t screen_x, size_t tab_size)
 {
-	if (c == U'\t' && tab_size > 0) {
-		return tab_size - (screen_x % tab_size);
-	}
-
-	// First, the value will be converted to uint8_t, and
-	// then the byte will be printed in hexadecimal format.
-	// width = 2 because an unsigned byte has a maximum value
-	// of 255 (or BF em hex)
-	if (!u32_is_printable(c)) {
-		return 2;
-	}
-
-	return unicode_width(c);
+	return unicode_codepoint_width(c, screen_x, tab_size);
 }
 
 size_t grapheme_cluster_width(
@@ -174,45 +120,8 @@ size_t grapheme_cluster_width(
 	size_t tab_size,
 	size_t* out_len)
 {
-	size_t size = u32string_size(line);
-	size_t len = 0;
-	size_t width = 0;
-	int force_wide = 0;
-
-	if (index >= size) {
-		if (out_len) {
-			*out_len = 0;
-		}
-		return 0;
-	}
-
-	uint32_t c = u32string_char(line, index);
-	width = char_screen_width(c, screen_x, tab_size);
-	len = 1;
-
-	for (size_t i = index + 1; i < size; i++) {
-		uint32_t cont = u32string_char(line, i);
-
-		if (!unicode_is_cluster_continuation(cont)) {
-			break;
-		}
-
-		if (unicode_cluster_forces_wide(cont)) {
-			force_wide = 1;
-		}
-
-		len++;
-	}
-
-	if (force_wide && width < 2) {
-		width = 2;
-	}
-
-	if (out_len) {
-		*out_len = len;
-	}
-
-	return width;
+	return unicode_cluster_width(
+		line, index, screen_x, tab_size, out_len);
 }
 
 size_t file_to_screen_x(

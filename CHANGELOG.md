@@ -411,5 +411,46 @@ As a conservative terminal-compatibility heuristic, clusters containing `U+FE0F`
 or `U+200D` are given minimum width 2 to reduce layout drift (e.g. `☺️` in
 `test_files/emojis.txt`).
 
-Limitation: this is not full UAX #29 grapheme segmentation and emoji width still
-depends on terminal behavior; complex sequences may still differ visually.
+The Unicode logic was moved into a dedicated module (`include/util/unicode.h`,
+`src/util/unicode.c`) so cursor/render/prompt/window share one place for
+codepoint classification and grapheme-lite boundaries/width. The heuristic now
+also treats a Regional Indicator pair as one cluster and, after ZWJ, consumes
+the next non-continuation codepoint to keep common ZWJ sequences together.
+Tests cover VS16, combining marks, a simple ZWJ sequence, and an RI pair.
+
+Follow-up consistency fixes: cursor clamping now snaps to grapheme-cluster
+boundaries (prevents landing inside a cluster after input/resize paths),
+horizontal scroll uses cluster width (not single-codepoint width), and
+delete-to-end-of-line operations snap to a cluster boundary before deleting.
+`file_tabs_to_spaces()` also advances by grapheme clusters when measuring
+non-tab width.
+
+Rendering paths (editor, prompt, window) now consume cluster metrics through the
+same Unicode engine API (`unicode_cluster_at` + `unicode_cluster_view`) for
+cluster iteration and horizontal clipping, keeping layout decisions in one place
+while leaving style/gutter/border behavior local to each renderer.
+
+Limitation: at this stage segmentation was not full UAX #29 and emoji width still
+depended on terminal/libc behavior; complex sequences could still differ visually.
+This was later superseded by the UAX #29 grapheme cluster boundary work below.
+
+## 07/12/26
+
+### UNICODE: UAX #29 grapheme cluster boundaries (GB)
+- Added pinned Unicode 17.0.0 UCD source files in `unicode17/` (GraphemeBreakProperty,
+  emoji-data Extended_Pictographic, DerivedCoreProperties Indic_Conjunct_Break,
+  GraphemeBreakTest, ReadMe, license) with provenance notes (`unicode17/README.md`).
+- Added `scripts/gen_unicode_gb.py` to generate compact compile-time GB property
+  tables from those files (no runtime `.txt` parsing, no external Unicode library).
+- Generated `src/util/unicode_gb_data.h` (GCB/Extended_Pictographic/InCB ranges)
+  and switched `src/util/unicode.c` grapheme segmentation to UAX #29 GB rules
+  (GB3-GB999, including Hangul, GB9a/b/c, GB11 ExtPict+ZWJ, and RI parity),
+  keeping the existing Unicode/cursor API stable.
+- Added `tests/test_unicode_gb.c` conformance coverage generated from
+  `unicode17/GraphemeBreakTest.txt` (766 cases).
+- Added `make unicode-data` to regenerate the compact GB tables from
+  `unicode17/` (and reapply `clang-format` when available).
+- Documented terminal requirements for Unicode rendering (UTF-8 locale, VT/ANSI,
+  mouse extensions, shaping/font coverage and wide-character width) in the
+  README, and updated `LIMITATIONS.md` to distinguish UAX #29 segmentation from
+  terminal-dependent shaping and width.

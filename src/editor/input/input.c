@@ -45,6 +45,11 @@ int editor_handle_input(Editor* editor, struct event event)
 			&editor_get_actual_file(editor)->file,
 			editor->cursor.pos.y),
 		file_num_lines(&editor_get_actual_file(editor)->file));
+	cursor_snap_to_grapheme(
+		&editor->cursor,
+		file_get_line_text(
+			&editor_get_actual_file(editor)->file,
+			editor->cursor.pos.y));
 
 	if (editor->config.cursor_follow_scroll) {
 		update_scroll(

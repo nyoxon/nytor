@@ -3,6 +3,7 @@
 #include <unistd.h>
 
 #include "window/render.h"
+#include "util/unicode.h"
 
 static void move_terminal_cursor(size_t x, size_t y);
 
@@ -86,55 +87,57 @@ static void draw_window_row(
 								   : &color->text);
 
 		for (size_t i = 0; i < text_size;) {
-			size_t cluster_len = 0;
-			size_t cell_width = grapheme_cluster_width(
-				text, i, text_x, w->tab_size, &cluster_len);
-			if (cluster_len == 0) {
-				cluster_len = 1;
+			UnicodeCluster cl;
+			if (!unicode_cluster_at(
+					text, i, text_x, w->tab_size, &cl))
+			{
+				break;
 			}
-			uint32_t c = u32string_char(text, i);
-			size_t end = text_x + cell_width;
+			size_t end = text_x + cl.width;
 
-			if (cell_width == 0) {
+			if (cl.width == 0) {
 				if (text_x >= left && text_x < right) {
-					for (size_t k = 0; k < cluster_len; k++) {
+					for (size_t k = 0; k < cl.len; k++) {
 						u32_print_cp(u32string_char(text, i + k));
 					}
 				}
-
-				i += cluster_len;
+				text_x = end;
+				i += cl.len;
 				continue;
 			}
 
 			if (end <= left) {
 				text_x = end;
-				i += cluster_len;
+				i += cl.len;
 				continue;
 			}
-
 			if (text_x >= right) {
 				break;
 			}
 
-			size_t visible_start = text_x > left ? text_x : left;
-			size_t visible_end = end < right ? end : right;
-			size_t visible_width = visible_end - visible_start;
+			UnicodeClusterView v =
+				unicode_cluster_view(text_x, cl.width, left, right);
+			if (v.visible == 0) {
+				text_x = end;
+				i += cl.len;
+				continue;
+			}
 
-			int clipped = text_x < left || end > right;
-
-			if (c == U'\t' || clipped || !u32_is_printable(c)) {
-				write_spaces(visible_width);
-				rendered_cells += visible_width;
+			if (cl.cp == U'\t' || v.clipped ||
+				!u32_is_printable(cl.cp))
+			{
+				write_spaces(v.visible);
+				rendered_cells += v.visible;
 			}
 			else {
-				for (size_t k = 0; k < cluster_len; k++) {
+				for (size_t k = 0; k < cl.len; k++) {
 					u32_print_cp(u32string_char(text, i + k));
 				}
-				rendered_cells += visible_width;
+				rendered_cells += v.visible;
 			}
 
 			text_x = end;
-			i += cluster_len;
+			i += cl.len;
 		}
 	}
 

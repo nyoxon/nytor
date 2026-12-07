@@ -19,6 +19,7 @@
 #include "file/file.h"
 #include "terminal/input.h"
 #include "util/files.h"
+#include "util/unicode.h"
 
 static void vector_line_destroy(void* ptr)
 {
@@ -1038,10 +1039,16 @@ void file_convert_tabs_to_spaces(File* file)
 			}
 
 			else {
-				size_t width =
-					char_screen_width(c, screen_x, tab_size);
+				size_t len = 0;
+				size_t width = grapheme_cluster_width(
+					text, j, screen_x, tab_size, &len);
+
+				if (len == 0) {
+					len = 1;
+				}
 
 				screen_x += width;
+				j += len - 1;
 			}
 		}
 

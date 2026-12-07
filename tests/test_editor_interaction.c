@@ -10,12 +10,17 @@
 #include <unistd.h>
 #include <string.h>
 
-static int capture_editor(Editor* editor, char* output, size_t capacity) {
+static int
+capture_editor(Editor* editor, char* output, size_t capacity)
+{
 	FILE* capture = tmpfile();
-	if (!capture) return -1;
+	if (!capture) {
+		return -1;
+	}
 	fflush(stdout);
 	int saved_stdout = dup(STDOUT_FILENO);
-	if (saved_stdout < 0 || dup2(fileno(capture), STDOUT_FILENO) < 0) {
+	if (saved_stdout < 0 || dup2(fileno(capture), STDOUT_FILENO) < 0)
+	{
 		fclose(capture);
 		return -1;
 	}
@@ -33,13 +38,18 @@ static int capture_editor(Editor* editor, char* output, size_t capacity) {
 	return (int)size;
 }
 
-static void strip_csi(const char* input, char* output) {
+static void strip_csi(const char* input, char* output)
+{
 	size_t out = 0;
 	for (size_t i = 0; input[i]; i++) {
 		if ((unsigned char)input[i] == 0x1B && input[i + 1] == '[') {
 			i += 2;
-			while (input[i] && !((unsigned char)input[i] >= 0x40 &&
-				(unsigned char)input[i] <= 0x7E)) i++;
+			while (input[i] &&
+				   !((unsigned char)input[i] >= 0x40 &&
+					 (unsigned char)input[i] <= 0x7E))
+			{
+				i++;
+			}
 			continue;
 		}
 		output[out++] = input[i];
@@ -47,7 +57,8 @@ static void strip_csi(const char* input, char* output) {
 	output[out] = '\0';
 }
 
-int test_editor_interaction(void) {
+int test_editor_interaction(void)
+{
 	Editor editor = {0};
 	EditorFile file = {0};
 	file_init(&file.file);
@@ -59,8 +70,16 @@ int test_editor_interaction(void) {
 	Line second = line_with_text(u32string_from("beta"));
 	file_push(&file.file, &first);
 	file_push(&file.file, &second);
-	stack_init(&file.undo, HISTORY_CAPACITY, sizeof(Operation), vector_operation_destroy);
-	stack_init(&file.redo, HISTORY_CAPACITY, sizeof(Operation), vector_operation_destroy);
+	stack_init(
+		&file.undo,
+		HISTORY_CAPACITY,
+		sizeof(Operation),
+		vector_operation_destroy);
+	stack_init(
+		&file.redo,
+		HISTORY_CAPACITY,
+		sizeof(Operation),
+		vector_operation_destroy);
 	vector_init(&editor.files, sizeof(EditorFile), NULL);
 	editor_files_push(&editor, &file);
 	editor.actual_file_index = 0;
@@ -70,38 +89,129 @@ int test_editor_interaction(void) {
 	config_default(&editor.config);
 	editor.config.line_numbers = 0;
 
-	CHECK(editor_handle_normal_input(&editor, (struct normal_key){'X', 0}) == 1);
-	CHECK(u32string_equalu8(file_get_line_text(&ef->file, 0), "alXpha"));
-	CHECK(editor_handle_normal_input(&editor,
-		(struct normal_key){'z', KEY_MOD_CTRL}) == 1);
-	CHECK(u32string_equalu8(file_get_line_text(&ef->file, 0), "alpha"));
-	CHECK(editor_handle_normal_input(&editor,
-		(struct normal_key){'y', KEY_MOD_CTRL}) == 1);
-	CHECK(u32string_equalu8(file_get_line_text(&ef->file, 0), "alXpha"));
+	CHECK(
+		editor_handle_normal_input(
+			&editor, (struct normal_key){'X', 0}) == 1);
+	CHECK(u32string_equalu8(
+		file_get_line_text(&ef->file, 0), "alXpha"));
+	CHECK(
+		editor_handle_normal_input(
+			&editor, (struct normal_key){'z', KEY_MOD_CTRL}) == 1);
+	CHECK(
+		u32string_equalu8(file_get_line_text(&ef->file, 0), "alpha"));
+	CHECK(
+		editor_handle_normal_input(
+			&editor, (struct normal_key){'y', KEY_MOD_CTRL}) == 1);
+	CHECK(u32string_equalu8(
+		file_get_line_text(&ef->file, 0), "alXpha"));
 
 	struct mouse_event click = {
-		.button = MOUSE_BUTTON_LEFT,
-		.x = 3,
-		.y = 2,
-		.pressed = 1
-	};
+		.button = MOUSE_BUTTON_LEFT, .x = 3, .y = 2, .pressed = 1};
 	CHECK(editor_handle_mouse_input(&editor, click) == 1);
 	CHECK(editor.cursor.pos.y == 1 && editor.cursor.pos.x == 2);
 	selection_clear(&editor.sel);
+
+	/* Unicode/grapheme-lite: cursor snaps to cluster boundary. */
+	{
+		u32string line = u32string_new();
+		u32string_push(&line, 0x263A); /* ☺ */
+		u32string_push(&line, 0xFE0F); /* VS16 */
+		u32string_push(&line, (uint32_t)'!');
+		for (size_t i = 0; i < ef->file.lines.size; i++) {
+			Line* oldl = vector_get(&ef->file.lines, i);
+			line_free(oldl);
+		}
+		ef->file.lines.size = 0;
+		Line l = line_with_text(line);
+		file_push(&ef->file, &l);
+		editor.cursor.pos = (Position){1, 0}; /* inside cluster */
+		cursor_snap_to_grapheme(
+			&editor.cursor, file_get_line_text(&ef->file, 0));
+		CHECK(editor.cursor.pos.x == 0);
+		editor.cursor.pos = (Position){2, 0}; /* after cluster */
+		cursor_snap_to_grapheme(
+			&editor.cursor, file_get_line_text(&ef->file, 0));
+		CHECK(editor.cursor.pos.x == 2);
+	}
+
+	/* Unicode/grapheme-lite: cursor snaps to cluster boundary. */
+	{
+		u32string line = u32string_new();
+		u32string_push(&line, 0x263A); /* ☺ */
+		u32string_push(&line, 0xFE0F); /* VS16 */
+		u32string_push(&line, (uint32_t)'!');
+		/* Reset file content (small test-only reset). */
+		for (size_t i = 0; i < ef->file.lines.size; i++) {
+			Line* old = vector_get(&ef->file.lines, i);
+			line_free(old);
+		}
+		ef->file.lines.size = 0;
+		Line l = line_with_text(line);
+		file_push(&ef->file, &l);
+		editor.cursor.pos = (Position){1, 0}; /* inside cluster */
+		cursor_snap_to_grapheme(
+			&editor.cursor, file_get_line_text(&ef->file, 0));
+		CHECK(editor.cursor.pos.x == 0);
+		editor.cursor.pos = (Position){2, 0}; /* after cluster */
+		cursor_snap_to_grapheme(
+			&editor.cursor, file_get_line_text(&ef->file, 0));
+		CHECK(editor.cursor.pos.x == 2);
+
+		/* Backspace/delete should not split cluster when cursor is at cluster end. */
+		editor.cursor.pos = (Position){2, 0}; /* end of cluster */
+		CHECK(
+			editor_delete_char_or_selection(
+				&editor, ' ', ' ', NULL, 0) >= 0);
+		CHECK(
+			u32string_equalu8(file_get_line_text(&ef->file, 0), "!"));
+
+		/* Recreate and test delete-from-cursor-right on a cluster.
+		 * Function semantics: delete to end of line. Cursor inside cluster must be
+		 * snapped to boundary first (no half-cluster left behind). */
+		for (size_t i = 0; i < ef->file.lines.size; i++) {
+			Line* oldl = vector_get(&ef->file.lines, i);
+			line_free(oldl);
+		}
+		ef->file.lines.size = 0;
+		u32string line2 = u32string_new();
+		u32string_push(&line2, 0x263A);
+		u32string_push(&line2, 0xFE0F);
+		u32string_push(&line2, (uint32_t)'!');
+		Line l2 = line_with_text(line2);
+		file_push(&ef->file, &l2);
+		editor.cursor.pos = (Position){1, 0}; /* inside cluster */
+		cursor_snap_to_grapheme(
+			&editor.cursor, file_get_line_text(&ef->file, 0));
+		CHECK(editor.cursor.pos.x == 0);
+		CHECK(editor_del_from_cursor_right(&editor, NULL, 0) >= 0);
+		CHECK(
+			u32string_equalu8(file_get_line_text(&ef->file, 0), ""));
+	}
+	/* Restore original content for the remaining interaction checks. */
+	for (size_t i = 0; i < ef->file.lines.size; i++) {
+		Line* oldl = vector_get(&ef->file.lines, i);
+		line_free(oldl);
+	}
+	ef->file.lines.size = 0;
+	Line l0 = line_with_text(u32string_from("alXpha"));
+	Line l1 = line_with_text(u32string_from("beta"));
+	file_push(&ef->file, &l0);
+	file_push(&ef->file, &l1);
+	editor.cursor.pos = (Position){2, 1};
+	editor.view.row_offset = 0;
+	editor.view.col_offset = 0;
 	editor.selecting = 0;
 	struct mouse_event selection = {
-		.button = MOUSE_BUTTON_RIGHT,
-		.x = 2,
-		.y = 1,
-		.pressed = 1
-	};
+		.button = MOUSE_BUTTON_RIGHT, .x = 2, .y = 1, .pressed = 1};
 	CHECK(editor_handle_mouse_input(&editor, selection) == 1);
 	CHECK(editor.sel.active);
 	editor.config.left_click_end_selection = 1;
 	CHECK(editor_handle_mouse_input(&editor, click) == 1);
 	CHECK(!editor.sel.active);
 	char render_output[8192];
-	CHECK(capture_editor(&editor, render_output, sizeof(render_output)) > 0);
+	CHECK(
+		capture_editor(
+			&editor, render_output, sizeof(render_output)) > 0);
 	char plain_output[8192];
 	strip_csi(render_output, plain_output);
 	CHECK(strstr(plain_output, "alXpha") != NULL);
@@ -111,17 +221,23 @@ int test_editor_interaction(void) {
 	 * wide character crosses the left edge. */
 	u32string_free(&file_get_line(&ef->file, 0)->text);
 	file_get_line(&ef->file, 0)->text = u32string_from("\tABCD");
-	editor.view.col_offset = 2; /* tab width is 4: first 2 cols clipped */
+	editor.view.col_offset =
+		2; /* tab width is 4: first 2 cols clipped */
 	editor.tsize.cols = 10;
 	editor.config.show_tabs = 0;
-	CHECK(capture_editor(&editor, render_output, sizeof(render_output)) > 0);
+	CHECK(
+		capture_editor(
+			&editor, render_output, sizeof(render_output)) > 0);
 	strip_csi(render_output, plain_output);
 	CHECK(strstr(plain_output, "  ABCD") != NULL);
 
 	u32string_free(&file_get_line(&ef->file, 0)->text);
 	file_get_line(&ef->file, 0)->text = u32string_from("界!");
-	editor.view.col_offset = 1; /* wide char (2 cols) clipped on left */
-	CHECK(capture_editor(&editor, render_output, sizeof(render_output)) > 0);
+	editor.view.col_offset =
+		1; /* wide char (2 cols) clipped on left */
+	CHECK(
+		capture_editor(
+			&editor, render_output, sizeof(render_output)) > 0);
 	strip_csi(render_output, plain_output);
 	CHECK(strstr(plain_output, " !") != NULL);
 	CHECK(strstr(plain_output, "界!") == NULL);

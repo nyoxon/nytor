@@ -34,6 +34,7 @@ int editor_handle_window_input(Editor* editor, struct event event)
 			&editor->window.cursor,
 			u32string_size(line),
 			editor->window.content.size);
+		cursor_snap_to_grapheme(&editor->window.cursor, line);
 	}
 
 	return ret;

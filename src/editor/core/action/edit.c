@@ -1080,6 +1080,10 @@ int editor_del_from_cursor_left(
 		return EIE_NOT_FATAL_ERROR;
 	}
 
+	const u32string* line = file_get_line_text_const(
+		&editor_get_actual_file(editor)->file, editor->cursor.pos.y);
+	cursor_snap_to_grapheme(&editor->cursor, line);
+
 	if (editor->cursor.pos.x == 0) {
 		return EIE_NOT_AN_ERROR;
 	}
@@ -1145,8 +1149,10 @@ int editor_del_from_cursor_right(
 		return EIE_NOT_FATAL_ERROR;
 	}
 
-	size_t size = file_size_line(
+	const u32string* line = file_get_line_text_const(
 		&editor_get_actual_file(editor)->file, editor->cursor.pos.y);
+	size_t size = u32string_size(line);
+	cursor_snap_to_grapheme(&editor->cursor, line);
 
 	if (editor->cursor.pos.x == size) {
 		return EIE_NOT_AN_ERROR;

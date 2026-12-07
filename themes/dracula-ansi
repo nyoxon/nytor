@@ -1,0 +1,32 @@
+name = "dracula-ansi"
+
+[ui]
+normal = { fg = "bright_white", bg = "black" }
+selection = { fg = "black", bg = "bright_magenta" }
+line_number = { fg = "bright_black" }
+line_number_current = { fg = "bright_magenta", bg = "black" }
+status_bar = { fg = "bright_white", bg = "magenta" }
+
+window_border = { fg = "magenta", bg = "black" }
+window_text = { fg = "bright_white", bg = "black" }
+window_current_line = { fg = "bright_white", bg = "bright_black" }
+
+[syntax]
+whitespace = { fg = "bright_black" }
+keyword = { fg = "magenta" }
+comment = { fg = "bright_black", italic }
+preprocessor = { fg = "bright_magenta" }
+type = { fg = "bright_cyan" }
+lib_type = { fg = "cyan" }
+posix_type = { fg = "cyan" }
+constant = { fg = "bright_red" }
+number = { fg = "bright_magenta" }
+string = { fg = "bright_yellow" }
+char = { fg = "yellow" }
+operator = { fg = "bright_white" }
+punctuation = { fg = "bright_white" }
+function = { fg = "bright_green", bold }
+method_or_attrib = { fg = "cyan" }
+lib_function = { fg = "green", bold }
+posix = { fg = "green", bold }
+specifier = { fg = "magenta" }

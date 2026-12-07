@@ -22,6 +22,7 @@ void cursor_move_right(Cursor* c, size_t line_size);
 void cursor_move_up(Cursor* c);
 void cursor_move_down(Cursor* c, size_t line_count);
 void cursor_clamp(Cursor* c, size_t line_size, size_t line_count);
+void cursor_snap_to_grapheme(Cursor* c, const u32string* line);
 
 size_t
 char_screen_width(uint32_t c, size_t screen_x, size_t tab_size);

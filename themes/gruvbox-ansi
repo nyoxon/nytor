@@ -1,0 +1,32 @@
+name = "gruvbox-ansi"
+
+[ui]
+normal = { fg = "bright_white", bg = "black" }
+selection = { fg = "black", bg = "yellow" }
+line_number = { fg = "bright_black" }
+line_number_current = { fg = "bright_yellow", bg = "black" }
+status_bar = { fg = "black", bg = "yellow" }
+
+window_border = { fg = "yellow", bg = "black" }
+window_text = { fg = "bright_white", bg = "black" }
+window_current_line = { fg = "bright_white", bg = "bright_black" }
+
+[syntax]
+whitespace = { fg = "bright_black" }
+keyword = { fg = "bright_red" }
+comment = { fg = "bright_black" }
+preprocessor = { fg = "bright_blue" }
+type = { fg = "bright_yellow" }
+lib_type = { fg = "yellow" }
+posix_type = { fg = "yellow" }
+constant = { fg = "bright_red" }
+number = { fg = "bright_yellow" }
+string = { fg = "bright_green" }
+char = { fg = "green" }
+operator = { fg = "bright_white" }
+punctuation = { fg = "bright_white" }
+function = { fg = "bright_blue", bold }
+method_or_attrib = { fg = "yellow" }
+lib_function = { fg = "blue", bold }
+posix = { fg = "blue", bold }
+specifier = { fg = "bright_red" }

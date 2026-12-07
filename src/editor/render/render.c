@@ -10,6 +10,7 @@
 #include "editor/render/render.h"
 #include "window/render.h"
 #include "terminal/style.h"
+#include "util/unicode.h"
 
 #define RENDER_BUFFER_SIZE 256
 
@@ -293,21 +294,22 @@ render_utf(Editor* editor, size_t screen_rows, size_t screen_cols)
 		size_t screen_x = 0;
 
 		for (size_t x = 0; x < size;) {
-			size_t cluster_len = 0;
-			size_t width = grapheme_cluster_width(
-				line,
-				x,
-				cursor_screen_x,
-				editor_get_actual_file(editor)->file.tab_size,
-				&cluster_len);
-			if (cluster_len == 0) {
-				cluster_len = 1;
+			UnicodeCluster cl;
+			if (!unicode_cluster_at(
+					line,
+					x,
+					cursor_screen_x,
+					editor_get_actual_file(editor)->file.tab_size,
+					&cl))
+			{
+				break;
 			}
-			uint32_t c = u32string_char(line, x);
+			uint32_t c = cl.cp;
 
-			if (cursor_screen_x + width <= editor->view.col_offset) {
-				cursor_screen_x += width;
-				x += cluster_len;
+			if (cursor_screen_x + cl.width <= editor->view.col_offset)
+			{
+				cursor_screen_x += cl.width;
+				x += cl.len;
 				continue;
 			}
 
@@ -318,43 +320,26 @@ render_utf(Editor* editor, size_t screen_rows, size_t screen_cols)
 					u32_print(u32buf, codepoints);
 					codepoints = 0;
 				}
-
 				break;
 			}
 
 			size_t right_edge = editor->view.col_offset + screen_cols;
+			UnicodeClusterView v = unicode_cluster_view(
+				cursor_screen_x,
+				cl.width,
+				editor->view.col_offset,
+				right_edge);
 
-			if (width == 0) {
-				if (cursor_screen_x < editor->view.col_offset ||
-					cursor_screen_x >= right_edge)
-				{
-					cursor_screen_x += width;
-					x += cluster_len;
+			if (cl.width == 0) {
+				if (v.clipped) {
+					cursor_screen_x += cl.width;
+					x += cl.len;
 					continue;
 				}
 			}
-
-			size_t left_skip = 0;
-			if (cursor_screen_x < editor->view.col_offset) {
-				left_skip = editor->view.col_offset - cursor_screen_x;
-			}
-
-			size_t right_skip = 0;
-			if (cursor_screen_x + width > right_edge) {
-				right_skip = cursor_screen_x + width - right_edge;
-			}
-
-			size_t visible = 0;
-			if (width == 0) {
-				visible = 0;
-			}
-			else if (width > left_skip + right_skip) {
-				visible = width - left_skip - right_skip;
-			}
-
-			if (width != 0 && visible == 0) {
-				cursor_screen_x += width;
-				x += cluster_len;
+			else if (v.visible == 0) {
+				cursor_screen_x += cl.width;
+				x += cl.len;
 				continue;
 			}
 
@@ -413,7 +398,7 @@ render_utf(Editor* editor, size_t screen_rows, size_t screen_cols)
 					u32buf,
 					&codepoints,
 					editor->config.show_tabs ? U'.' : U' ');
-				screen_x += visible;
+				screen_x += v.visible;
 			}
 
 			// print on screen
@@ -421,14 +406,14 @@ render_utf(Editor* editor, size_t screen_rows, size_t screen_cols)
 				char to_print =
 					(editor->config.show_tabs) ? '.' : ' ';
 
-				for (size_t i = 0; i < visible; i++) {
+				for (size_t i = 0; i < v.visible; i++) {
 					push_u32_buffer(u32buf, &codepoints, to_print);
 				}
-				screen_x += visible;
+				screen_x += v.visible;
 			}
 
 			else if (!u32_is_printable(c)) {
-				if (left_skip == 0 && right_skip == 0) {
+				if (!v.clipped) {
 					u32_print(u32buf, codepoints);
 					codepoints = 0;
 
@@ -443,16 +428,16 @@ render_utf(Editor* editor, size_t screen_rows, size_t screen_cols)
 					screen_x += 2;
 				}
 				else {
-					for (size_t i = 0; i < visible; i++) {
+					for (size_t i = 0; i < v.visible; i++) {
 						push_u32_buffer(u32buf, &codepoints, U' ');
 					}
-					screen_x += visible;
+					screen_x += v.visible;
 				}
 			}
 
 			else {
-				if (left_skip == 0 && right_skip == 0) {
-					for (size_t i = 0; i < cluster_len; i++) {
+				if (!v.clipped) {
+					for (size_t i = 0; i < cl.len; i++) {
 						push_u32_buffer(
 							u32buf,
 							&codepoints,
@@ -460,20 +445,20 @@ render_utf(Editor* editor, size_t screen_rows, size_t screen_cols)
 					}
 				}
 				else {
-					for (size_t i = 0; i < visible; i++) {
+					for (size_t i = 0; i < v.visible; i++) {
 						push_u32_buffer(u32buf, &codepoints, U' ');
 					}
 				}
-				screen_x += visible;
+				screen_x += v.visible;
 			}
 
-			if (x + cluster_len >= size) {
+			if (x + cl.len >= size) {
 				u32_print(u32buf, codepoints);
 				codepoints = 0;
 			}
 
-			cursor_screen_x += width;
-			x += cluster_len;
+			cursor_screen_x += cl.width;
+			x += cl.len;
 		}
 
 		if (screen_x <= screen_cols) {
