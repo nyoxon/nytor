@@ -157,7 +157,20 @@ int main(int argc, char* argv[])
 		}
 
 
-		/// --- POLL ---
+		/// --- POLL / PENDING INPUT ---
+		if (parser_has_pending_input()) {
+			if (editor.debug_mode) {
+				log_write(
+					&editor.log, "\nITERATION %zu\n", iterations);
+				iterations += 1;
+			}
+
+			struct event event = parser_read_key();
+			running = editor_handle_input(&editor, event);
+			need_render = 1;
+			continue;
+		}
+
 		int ret = poll(fds, 2, timeout);
 
 		// MAYBE: there is a possibility that a typical

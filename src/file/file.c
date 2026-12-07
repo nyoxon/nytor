@@ -361,9 +361,13 @@ void file_init(File* file)
 		return;
 	}
 
-	file->absolute = NULL;
-	file->relative = NULL;
 	file->filename = NULL;
+	file->relative = NULL;
+	file->absolute = NULL;
+	file->dirty = 0;
+	file->has_dirty_line = 0;
+	file->tab_size = 0;
+	file->use_spaces = 0;
 	vector_init(&file->lines, sizeof(Line), vector_line_destroy);
 }
 
@@ -376,7 +380,16 @@ void file_free(File* file)
 	free(file->filename);
 	free(file->relative);
 	free(file->absolute);
+	file->filename = NULL;
+	file->relative = NULL;
+	file->absolute = NULL;
+
 	vector_free(&file->lines);
+
+	file->dirty = 0;
+	file->has_dirty_line = 0;
+	file->tab_size = 0;
+	file->use_spaces = 0;
 }
 
 void file_set_line_dirty(File* file, size_t y)
@@ -2775,26 +2788,24 @@ static int all_lines_comment(
 	size_t comment_fmt_size = strlen(comment_fmt);
 	size_t small = 0;
 	int all_lines = 1;
+	int saw_non_empty = 0;
 
 	for (size_t i = start; i < end; i++) {
 		u32string* line_text = file_get_line_text(file, i);
 
 		if (u32string_is_empty(line_text)) {
-			small = 0;
 			continue;
 		}
 
 		size_t indent =
 			u32string_get_indent(line_text, file->use_spaces);
 
-		if (i == start) {
+		if (!saw_non_empty) {
 			small = indent;
+			saw_non_empty = 1;
 		}
-
-		else {
-			if (indent < small) {
-				small = indent;
-			}
+		else if (indent < small) {
+			small = indent;
 		}
 
 		int is_comment = u32string_is_comment(
@@ -2803,6 +2814,10 @@ static int all_lines_comment(
 		if (!is_comment) {
 			all_lines = 0;
 		}
+	}
+
+	if (!saw_non_empty) {
+		all_lines = 0;
 	}
 
 	if (smallest_indent) {
@@ -2915,23 +2930,16 @@ int file_comment_selection(
 		}
 
 		if (comment) {
-			if (u32string_is_empty(line_text)) {
-				// A truly empty line receives only the marker. This keeps
-				// trailing blank lines stable and avoids indexing past the
-				// line when the selection was computed over other lines.
-				u32string_insert_range_raw(
-					line_text,
-					0,
-					u32string_into_ptr_const(&u32_comment_fmt),
-					comment_fmt_size);
-			}
-			else {
-				u32string_insert_range_raw(
-					line_text,
-					smallest_indent,
-					u32string_into_ptr_const(&comment_with_space),
-					comment_fmt_size + 1);
-			}
+			// Empty lines have no indentation to preserve; inserting at the
+			// selection's smallest indent would index past the line.
+			size_t insert_at =
+				u32string_is_empty(line_text) ? 0 : smallest_indent;
+
+			u32string_insert_range_raw(
+				line_text,
+				insert_at,
+				u32string_into_ptr_const(&comment_with_space),
+				comment_fmt_size + 1);
 		}
 
 		else {
@@ -2967,25 +2975,28 @@ int file_comment_selection(
 	u32string_free(&u32_comment_fmt);
 	u32string_free(&comment_with_space);
 
-	if (selection_start_before_end(sel)) {
-		if (sel->start.x > 0 || move_start_sel > 0) {
-			sel->start.x =
-				(size_t)((ssize_t)sel->start.x + move_start_sel);
-		}
-		if (sel->end.x > 0 || move_end_sel > 0) {
-			sel->end.x = (size_t)((ssize_t)sel->end.x + move_end_sel);
-		}
-	}
+	{
+		ssize_t start_x = (ssize_t)sel->start.x;
+		ssize_t end_x = (ssize_t)sel->end.x;
 
-	else {
-		if (sel->end.x > 0 || move_start_sel > 0) {
-			sel->end.x =
-				(size_t)((ssize_t)sel->end.x + move_start_sel);
+		if (selection_start_before_end(sel)) {
+			start_x += move_start_sel;
+			end_x += move_end_sel;
 		}
-		if (sel->start.x > 0 || move_end_sel > 0) {
-			sel->start.x =
-				(size_t)((ssize_t)sel->start.x + move_end_sel);
+		else {
+			end_x += move_start_sel;
+			start_x += move_end_sel;
 		}
+
+		if (start_x < 0) {
+			start_x = 0;
+		}
+		if (end_x < 0) {
+			end_x = 0;
+		}
+
+		sel->start.x = (size_t)start_x;
+		sel->end.x = (size_t)end_x;
 	}
 
 	file->dirty = 1;

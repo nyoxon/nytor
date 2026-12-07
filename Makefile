@@ -123,6 +123,9 @@ $(TARGET_TEST): $(TEST_SRCS) $(PLUGINS)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(TEST_SRCS) -o $@ $(LDFLAGS)
 
 test-sanitize: $(TARGET_TEST_SANITIZE)
+	env -u LD_PRELOAD \
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+	UBSAN_OPTIONS=halt_on_error=1 \
 	./$(TARGET_TEST_SANITIZE)
 
 $(TARGET_TEST_SANITIZE): $(TEST_SRCS) $(PLUGINS)

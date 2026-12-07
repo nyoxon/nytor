@@ -859,6 +859,16 @@ int editor_append_pattern(
 	Result* result,
 	int show_error);
 
+
+/// @brief Comment a line or a selection
+///
+/// The kind of operation depends on Editor::selecting
+///
+/// @param editor Pointer to a @b Editor
+/// @param result Pointer to a @b Result
+/// @param show_error Show error in prompt
+///
+/// @return Negative indicates failure
 int editor_comment_line_or_selection(
 	Editor* editor, Result* result, int show_error);
 

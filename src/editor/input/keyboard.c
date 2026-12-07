@@ -316,6 +316,31 @@ int editor_handle_normal_input(Editor* editor, struct normal_key key)
 		return 1;
 	}
 
+	if (content == KEY_DELETE && modifiers == 0) {
+		editor_del_from_cursor_right(editor, NULL, 0);
+		return 1;
+	}
+
+	if (content == KEY_HOME && modifiers == 0) {
+		editor_move_cursor_beginning_line(editor);
+		return 1;
+	}
+
+	if (content == KEY_END && modifiers == 0) {
+		editor_move_cursor_end_line(editor);
+		return 1;
+	}
+
+	if (content == KEY_PAGE_UP && modifiers == 0) {
+		editor_scroll_up_terminal_size(editor);
+		return 1;
+	}
+
+	if (content == KEY_PAGE_DOWN && modifiers == 0) {
+		editor_scroll_down_terminal_size(editor);
+		return 1;
+	}
+
 	if (content == ARROW_UP && modifiers == 0) {
 		editor_move_cursor_up(editor);
 		return 1;

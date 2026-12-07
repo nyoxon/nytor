@@ -21,11 +21,17 @@
 
 
 // 0x110000 > unicode upper bound
-enum arrow {
+enum special_key {
 	ARROW_UP = 0x110000,
 	ARROW_DOWN,
 	ARROW_RIGHT,
-	ARROW_LEFT
+	ARROW_LEFT,
+	KEY_HOME,
+	KEY_END,
+	KEY_DELETE,
+	KEY_PAGE_UP,
+	KEY_PAGE_DOWN,
+	KEY_INSERT
 };
 
 enum event_type { EVENT_KEY, EVENT_MOUSE };

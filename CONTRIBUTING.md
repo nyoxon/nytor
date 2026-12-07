@@ -1,11 +1,17 @@
 # Development and Verification Guidelines
 
-This file is named as such so that agents will take it into account, but it should also be used by anyone else.
-
 These guidelines define the verification requirements for every new implementation, bugfix, refactoring, or modification to existing functionality.
 
 The goal is to ensure correctness, memory safety, regression prevention, and integration reliability.
 
+Here are some tools I use to assist me in development:
+
+- clang scan-build
+- clang-format
+- ripgrep
+- todo-tree
+- valgrind
+- sanitizers
 
 ## 1. Regarding new implementations or new features
 
@@ -43,7 +49,7 @@ The investigation should:
 
 When possible, create a minimal reproduction case that isolates the problematic behavior.
 
-**Reproduction is not mandatory when establishing one would be disproportionately difficult, time-consuming, or impractical.** In such cases, proceed with the investigation using available evidence, such as logs, debugging information, code analysis, existing test cases and leave the responsibility for reproducing or conducting a deeper analysis of this sequence to the developer..
+**Reproduction is not mandatory when establishing one would be disproportionately difficult, time-consuming, or impractical.** In such cases, proceed with the investigation using available evidence, such as logs, debugging information, code analysis and existing test cases.
 
 If reproduction is not feasible, briefly document why and describe the evidence used to identify the problem.
 
@@ -101,7 +107,7 @@ Look for:
 - Incorrect allocation sizes.
 - Invalid pointer arithmetic.
 
-There are already some tools available in Makefile, but any other approach is welcome.
+There are already some tools available in Makefile, but any other approach is welcome. Obviously, it is not possible to find every bug this way, and one must also be careful about false positives.
 
 Use Valgrind when appropriate, particularly when additional memory diagnostics are useful or sanitizers are insufficient.
 

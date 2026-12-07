@@ -107,6 +107,25 @@ int test_editor_interaction(void) {
 	CHECK(strstr(plain_output, "alXpha") != NULL);
 	CHECK(strstr(plain_output, "beta") != NULL);
 
+	/* Regression: horizontal clipping must keep columns aligned when a tab or
+	 * wide character crosses the left edge. */
+	u32string_free(&file_get_line(&ef->file, 0)->text);
+	file_get_line(&ef->file, 0)->text = u32string_from("\tABCD");
+	editor.view.col_offset = 2; /* tab width is 4: first 2 cols clipped */
+	editor.tsize.cols = 10;
+	editor.config.show_tabs = 0;
+	CHECK(capture_editor(&editor, render_output, sizeof(render_output)) > 0);
+	strip_csi(render_output, plain_output);
+	CHECK(strstr(plain_output, "  ABCD") != NULL);
+
+	u32string_free(&file_get_line(&ef->file, 0)->text);
+	file_get_line(&ef->file, 0)->text = u32string_from("界!");
+	editor.view.col_offset = 1; /* wide char (2 cols) clipped on left */
+	CHECK(capture_editor(&editor, render_output, sizeof(render_output)) > 0);
+	strip_csi(render_output, plain_output);
+	CHECK(strstr(plain_output, " !") != NULL);
+	CHECK(strstr(plain_output, "界!") == NULL);
+
 	stack_free(&ef->undo);
 	stack_free(&ef->redo);
 	file_free(&ef->file);

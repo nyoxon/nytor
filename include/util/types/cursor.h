@@ -26,6 +26,15 @@ void cursor_clamp(Cursor* c, size_t line_size, size_t line_count);
 size_t
 char_screen_width(uint32_t c, size_t screen_x, size_t tab_size);
 
+size_t grapheme_next(const u32string* line, size_t index);
+size_t grapheme_prev(const u32string* line, size_t index);
+size_t grapheme_cluster_width(
+	const u32string* line,
+	size_t index,
+	size_t screen_x,
+	size_t tab_size,
+	size_t* out_len);
+
 size_t file_to_screen_x(
 	const u32string* line, size_t file_x, size_t tab_size);
 

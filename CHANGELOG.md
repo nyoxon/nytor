@@ -3,7 +3,6 @@ This File should contain the changes made in the editor during the period betwee
 ### version: 1.3.1
 
 
-
 ### DATE: dd/mm/yy
 
 ## 17/11/26
@@ -316,3 +315,101 @@ overflow, and the contract is documented in `include/file/file.h`.
 
 Added `test_file_newline_bounds`, covering an out-of-range line, an
 out-of-range column, a null file, and valid insertion at the end of a line.
+
+
+### CHANGE: action modules
+- Split editor actions into terminal, file, selection, editing, search, and
+  operation modules under `src/editor/core/action/`; private helpers remain
+  local to their implementation modules.
+
+### CHANGE: sanitizer test environment
+- The `test-sanitize` target now removes `LD_PRELOAD` only while running the
+  sanitizer test binary, avoiding conflicts with preloaded libraries.
+
+
+
+## 06/12
+
+
+### BUGFIX: comment operation bounds
+
+`file_comment_line` and `file_comment_selection` now validate their inputs before
+mutating lines. Both reject invalid line ranges, and selection comments ignore
+empty lines when deciding whether the selection is already commented. Uncomment
+uses the found marker index as the exclusive range end (`index + marker [+ space]`)
+instead of the marker length, and it no longer reads past a line when the marker
+is missing.
+
+`file_init`/`file_free` now reset the full `File` state (names, dirty flags, tab
+settings and line vector) to avoid stale metadata after reuse or free.
+
+Added `test_file_comment_operations` covering out-of-range comment requests,
+selection comment/uncomment, empty lines inside a selection, invalid selection
+bounds, and null inputs.
+
+### BUGFIX: terminal parser robustness
+
+`parser_read_key` now validates UTF-8 continuation bytes, rejects overlong
+encodings and UTF-16 surrogates, and returns `U+FFFD` for invalid or truncated
+multibyte input. Invalid continuation bytes are pushed back so the next input is
+not lost. ESC/CSI/SS3 parsing uses a short timeout for continuation bytes, so a
+bare `Esc` or an interrupted sequence no longer blocks the editor; incomplete
+`ESC [` / `ESC O` prefixes fall back to `Alt+[` / `Alt+O`. The main loop drains
+pending parser bytes before blocking in `poll()`.
+
+CSI parsing consumes unknown sequences to their final byte and recognizes common
+navigation keys (Home/End/Delete/PageUp/PageDown/Insert), including SS3,
+modifier and Shift+Tab (`ESC[Z`) forms. Keyboard handling maps these keys to
+existing cursor/scroll/edit actions, and the config parser accepts `home`,
+`end`, `delete`, `pageup`, `pagedown`, and `insert` key names.
+
+SGR mouse parsing now accepts only complete `ESC[<button;x;yM/m` events and
+ignores malformed/truncated mouse sequences instead of emitting partial events.
+Mouse mode no longer enables motion reporting (`1002`), matching the current
+click/scroll handling.
+
+Added parser regressions for invalid/truncated UTF-8, navigation keys, unknown
+CSI sequences, bare `Esc`, modified special keys, and malformed mouse input.
+
+### BUGFIX: config keybind parsing
+
+`parse_keybind` now rejects malformed keybind tokens before copying them,
+avoiding a size underflow that could produce an invalid string copy. This latent
+issue was exposed by the new key name parsing and is covered by existing config
+validation tests.
+
+### BUGFIX: UTF-8 rendering and horizontal clipping
+
+Editor text rendering now preserves screen-column alignment when a tab, wide
+character, or non-printable control crosses the left or right horizontal scroll
+edge. Partially visible cells are padded instead of skipping the glyph entirely,
+so the remaining line content stays aligned with cursor/scroll columns.
+
+Non-printable control bytes are rendered explicitly as two lowercase hex digits
+(using the low byte) and only when fully visible; partially visible control
+cells are padded. Prompt/status rendering uses the same display-width logic for
+horizontal scrolling, avoiding codepoint-index slicing that could misalign
+UTF-8/wide characters.
+
+Added a render regression covering left-edge clipping for tabs and wide
+characters.
+
+### BUGFIX: UTF-8 grapheme-lite cursor/render consistency
+
+Introduced a small grapheme-lite heuristic (no external Unicode library) to keep
+cursor movement, screen-column calculation, and rendering aligned for common
+multi-codepoint sequences. Continuation codepoints (combining marks, variation
+selectors, ZWJ/ZWNJ, skin tone modifiers, keycap combining) are treated as part
+of the previous cluster.
+
+Editor/prompt/window rendering now iterates grapheme clusters: all cluster
+codepoints are emitted, but screen width advances once per cluster. Left/right
+cursor movement and backspace now operate on cluster boundaries. `file_to_screen_x`
+and `screen_to_file_x` use the same cluster width rules.
+
+As a conservative terminal-compatibility heuristic, clusters containing `U+FE0F`
+or `U+200D` are given minimum width 2 to reduce layout drift (e.g. `☺️` in
+`test_files/emojis.txt`).
+
+Limitation: this is not full UAX #29 grapheme segmentation and emoji width still
+depends on terminal behavior; complex sequences may still differ visually.

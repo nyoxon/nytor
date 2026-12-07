@@ -649,6 +649,103 @@ static int test_file_zero_length_edits(void)
 	return 0;
 }
 
+static int test_file_comment_operations(void)
+{
+	File file = {0};
+	file_init(&file);
+	file.use_spaces = 1;
+	file.tab_size = 4;
+
+	Line line = line_new();
+	u32string_appendu8(&line.text, "    alpha");
+	file_push(&file, &line);
+	line = line_new();
+	u32string_appendu8(&line.text, "");
+	file_push(&file, &line);
+	line = line_new();
+	u32string_appendu8(&line.text, "    beta");
+	file_push(&file, &line);
+
+	const char* comment_fmt = "//";
+
+	// Comment line validates bounds.
+	CHECK(
+		file_comment_line(&file, 99, comment_fmt, NULL) ==
+		EIE_NOT_FATAL_ERROR);
+	CHECK(line_equals(&file, 0, "    alpha"));
+
+	// Comment/uncomment a single indented line.
+	ssize_t move_cursor = 0;
+	CHECK(
+		file_comment_line(&file, 0, comment_fmt, &move_cursor) ==
+		EIE_OK);
+	CHECK(move_cursor == 3);
+	CHECK(line_equals(&file, 0, "    // alpha"));
+
+	CHECK(
+		file_comment_line(&file, 0, comment_fmt, &move_cursor) ==
+		EIE_OK);
+	CHECK(move_cursor == -3);
+	CHECK(line_equals(&file, 0, "    alpha"));
+
+	// Selection comment uses the smallest indent and skips no lines.
+	Selection sel = {0};
+	selection_start(&sel, (Position){0, 0});
+	selection_update(&sel, (Position){0, 2});
+	CHECK(
+		file_comment_selection(
+			&file, &sel, comment_fmt, 0, &move_cursor) == EIE_OK);
+	CHECK(move_cursor == 3);
+	CHECK(line_equals(&file, 0, "    // alpha"));
+	CHECK(line_equals(&file, 1, "// "));
+	CHECK(line_equals(&file, 2, "    // beta"));
+
+	// Uncommenting the same selection restores the original text.
+	CHECK(
+		file_comment_selection(
+			&file, &sel, comment_fmt, 0, &move_cursor) == EIE_OK);
+	CHECK(move_cursor == -3);
+	CHECK(line_equals(&file, 0, "    alpha"));
+	CHECK(line_equals(&file, 1, ""));
+	CHECK(line_equals(&file, 2, "    beta"));
+
+	// A selection that is only an empty line should not read out of
+	// bounds when the comment marker is absent.
+	Selection empty_sel = {0};
+	selection_start(&empty_sel, (Position){0, 1});
+	selection_update(&empty_sel, (Position){0, 1});
+	CHECK(
+		file_comment_selection(
+			&file, &empty_sel, comment_fmt, 1, &move_cursor) ==
+		EIE_OK);
+	CHECK(line_equals(&file, 1, "// "));
+
+	CHECK(
+		file_comment_selection(
+			&file, &empty_sel, comment_fmt, 1, &move_cursor) ==
+		EIE_OK);
+	CHECK(line_equals(&file, 1, ""));
+
+	// Invalid selections are rejected without touching the file.
+	Selection bad_sel = {0};
+	bad_sel.active = 1;
+	bad_sel.start = (Position){0, 0};
+	bad_sel.end = (Position){0, 99};
+	CHECK(
+		file_comment_selection(
+			&file, &bad_sel, comment_fmt, 0, NULL) ==
+		EIE_NOT_FATAL_ERROR);
+	CHECK(line_equals(&file, 0, "    alpha"));
+
+	CHECK(
+		file_comment_selection(NULL, &sel, comment_fmt, 0, NULL) ==
+		EIE_FATAL_ERROR);
+
+	file_free(&file);
+
+	return 0;
+}
+
 static int test_file_newline_bounds(void)
 {
 	Result result;
@@ -1430,6 +1527,7 @@ int test_file_io(void)
 	CHECK(test_file_save_safety() == 0);
 	CHECK(test_file_zero_length_edits() == 0);
 	CHECK(test_file_newline_bounds() == 0);
+	CHECK(test_file_comment_operations() == 0);
 
 	return 0;
 }

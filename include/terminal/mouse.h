@@ -21,6 +21,4 @@ struct mouse_event {
 void mouse_on(void);
 void mouse_off(void);
 
-void mouse_get_event(void);
-
 #endif

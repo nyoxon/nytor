@@ -1000,27 +1000,39 @@ static struct normal_key parse_key(char* str)
 	if (strcmp(str, "none") == 0) {
 		key.content = KEY_CONTENT_NONE;
 	}
-
 	else if (strcmp(str, "up") == 0) {
 		key.content = ARROW_UP;
 	}
-
 	else if (strcmp(str, "down") == 0) {
 		key.content = ARROW_DOWN;
 	}
-
 	else if (strcmp(str, "right") == 0) {
 		key.content = ARROW_RIGHT;
 	}
-
 	else if (strcmp(str, "left") == 0) {
 		key.content = ARROW_LEFT;
 	}
-
+	else if (strcmp(str, "home") == 0) {
+		key.content = KEY_HOME;
+	}
+	else if (strcmp(str, "end") == 0) {
+		key.content = KEY_END;
+	}
+	else if (strcmp(str, "delete") == 0) {
+		key.content = KEY_DELETE;
+	}
+	else if (strcmp(str, "pageup") == 0) {
+		key.content = KEY_PAGE_UP;
+	}
+	else if (strcmp(str, "pagedown") == 0) {
+		key.content = KEY_PAGE_DOWN;
+	}
+	else if (strcmp(str, "insert") == 0) {
+		key.content = KEY_INSERT;
+	}
 	else if (strcmp(str, " ") == 0) {
 		key.content = '\0';
 	}
-
 	else {
 		key.content = str[0];
 	}
@@ -1083,11 +1095,17 @@ static struct normal_key parse_keybind(const char* str)
 		str++;
 	}
 
-	size_t len = str - start - 1;
-
-	if (len == 0) {
+	if (str <= start) {
 		return (struct normal_key){-1, 0};
 	}
+
+	size_t len = (size_t)(str - start);
+
+	if (len <= 1) {
+		return (struct normal_key){-1, 0};
+	}
+
+	len -= 1;
 
 	char part[len + 1];
 	part[len] = '\0';

@@ -235,36 +235,118 @@ void prompt_drawn(
 
 	else {
 		size_t start = pt->view.col_offset;
+		size_t screen_x = 0;
 
-		size_t size = (label_size > (size_t)remaining + start)
-			? (size_t)remaining
-			: (label_size > start) ? label_size - start
-								   : 0;
-
-		u32string_print_range(&pt->label, start, size);
-
-		remaining -= size;
-
-		if (remaining <= 0) {
-			if (pt->type == PT_INTERACTIVE) {
-				prompt_move_screen_cursor(pt);
+		for (size_t i = 0; i < label_size && remaining > 0;) {
+			size_t len = 0;
+			size_t w = grapheme_cluster_width(
+				&pt->label, i, screen_x, 0, &len);
+			if (len == 0) {
+				len = 1;
 			}
-
-			reset_color();
-			return;
+			uint32_t c = u32string_char(&pt->label, i);
+			if (screen_x + w <= start) {
+				screen_x += w;
+				i += len;
+				continue;
+			}
+			if (screen_x >= start + (size_t)remaining) {
+				break;
+			}
+			if (screen_x < start ||
+				screen_x + w > start + (size_t)remaining)
+			{
+				size_t left = screen_x < start ? start - screen_x : 0;
+				size_t right_edge = start + (size_t)remaining;
+				size_t right = (screen_x + w > right_edge)
+					? (screen_x + w - right_edge)
+					: 0;
+				size_t vis =
+					(w > left + right) ? (w - left - right) : 0;
+				for (size_t k = 0; k < vis && remaining > 0; k++) {
+					write(STDOUT_FILENO, " ", 1);
+					remaining--;
+				}
+				screen_x += w;
+				i += len;
+				continue;
+			}
+			if (!u32_is_printable(c)) {
+				char hex[2];
+				static const char* digits = "0123456789ABCDEF";
+				hex[0] = digits[((unsigned char)c >> 4) & 0xF];
+				hex[1] = digits[((unsigned char)c) & 0xF];
+				write(STDOUT_FILENO, hex, 2);
+				remaining -= 2;
+			}
+			else {
+				for (size_t k = 0; k < len; k++) {
+					u32_print_cp(u32string_char(&pt->label, i + k));
+				}
+				remaining -= (ssize_t)w;
+			}
+			screen_x += w;
+			i += len;
 		}
 
-		size_t start_buf =
-			(start > label_size) ? start - label_size : 0;
-
-		size = (buf_size > (size_t)remaining + start_buf)
-			? (size_t)remaining
-			: (buf_size > start_buf) ? buf_size - start_buf
-									 : 0;
-
-		u32string_print_range(&pt->buf, start_buf, size);
-
-		remaining -= size;
+		/* render buf after label in screen columns */
+		size_t label_screen =
+			file_to_screen_x(&pt->label, label_size, 0);
+		size_t buf_start =
+			start > label_screen ? start - label_screen : 0;
+		screen_x = 0;
+		for (size_t i = 0; i < buf_size && remaining > 0;) {
+			size_t len = 0;
+			size_t w = grapheme_cluster_width(
+				&pt->buf, i, screen_x, 0, &len);
+			if (len == 0) {
+				len = 1;
+			}
+			uint32_t c = u32string_char(&pt->buf, i);
+			if (screen_x + w <= buf_start) {
+				screen_x += w;
+				i += len;
+				continue;
+			}
+			if (screen_x >= buf_start + (size_t)remaining) {
+				break;
+			}
+			if (screen_x < buf_start ||
+				screen_x + w > buf_start + (size_t)remaining)
+			{
+				size_t left =
+					screen_x < buf_start ? buf_start - screen_x : 0;
+				size_t right_edge = buf_start + (size_t)remaining;
+				size_t right = (screen_x + w > right_edge)
+					? (screen_x + w - right_edge)
+					: 0;
+				size_t vis =
+					(w > left + right) ? (w - left - right) : 0;
+				for (size_t k = 0; k < vis && remaining > 0; k++) {
+					write(STDOUT_FILENO, " ", 1);
+					remaining--;
+				}
+				screen_x += w;
+				i += len;
+				continue;
+			}
+			if (!u32_is_printable(c)) {
+				char hex[2];
+				static const char* digits = "0123456789ABCDEF";
+				hex[0] = digits[((unsigned char)c >> 4) & 0xF];
+				hex[1] = digits[((unsigned char)c) & 0xF];
+				write(STDOUT_FILENO, hex, 2);
+				remaining -= 2;
+			}
+			else {
+				for (size_t k = 0; k < len; k++) {
+					u32_print_cp(u32string_char(&pt->buf, i + k));
+				}
+				remaining -= (ssize_t)w;
+			}
+			screen_x += w;
+			i += len;
+		}
 	}
 
 	if (remaining <= 0) {
@@ -437,12 +519,15 @@ static void prompt_cursor_move(Prompt* pt, Position pos)
 
 static void prompt_move_cursor_right(Prompt* pt)
 {
-	if (pt->cursor.pos.x > u32string_size(&pt->buf)) {
+	size_t size = u32string_size(&pt->buf);
+	if (pt->cursor.pos.x >= size) {
 		return;
 	}
 
 	prompt_cursor_move(
-		pt, (Position){pt->cursor.pos.x + 1, pt->cursor.pos.y});
+		pt,
+		(Position){grapheme_next(&pt->buf, pt->cursor.pos.x),
+				   pt->cursor.pos.y});
 }
 
 static void prompt_move_cursor_left(Prompt* pt)
@@ -452,7 +537,9 @@ static void prompt_move_cursor_left(Prompt* pt)
 	}
 
 	prompt_cursor_move(
-		pt, (Position){pt->cursor.pos.x - 1, pt->cursor.pos.y});
+		pt,
+		(Position){grapheme_prev(&pt->buf, pt->cursor.pos.x),
+				   pt->cursor.pos.y});
 }
 
 static void prompt_move_beginning(Prompt* pt)
@@ -471,7 +558,8 @@ static void prompt_insert_char(Prompt* pt, uint32_t c)
 {
 	u32string_insert(&pt->buf, c, pt->cursor.pos.x);
 
-	prompt_move_cursor_right(pt);
+	pt->cursor.pos.x++;
+	prompt_cursor_update(pt);
 }
 
 static void prompt_delete_char(Prompt* pt)
@@ -480,9 +568,11 @@ static void prompt_delete_char(Prompt* pt)
 		return;
 	}
 
-	u32string_remove(&pt->buf, pt->cursor.pos.x - 1, NULL);
+	size_t start = grapheme_prev(&pt->buf, pt->cursor.pos.x);
+	u32string_remove_range(&pt->buf, start, pt->cursor.pos.x);
 
-	prompt_move_cursor_left(pt);
+	pt->cursor.pos.x = start;
+	prompt_cursor_update(pt);
 }
 
 static void prompt_del_from_cursor_left(Prompt* pt)

@@ -1,3 +1,16 @@
+/// @file file.h
+///
+/// @brief Definition of File and related functions
+///
+/// File must be a logical representation of the file itself.
+/// In this implementation, it contains a vector of Lines,
+/// but a better implementation should simply have a way
+/// to define what constitutes a line in the file.
+///
+/// @author nyoxon
+/// @date 2026
+
+
 #ifndef FILE_H
 #define FILE_H
 
@@ -19,20 +32,20 @@
 #include "plugins/language_syntax.h"
 
 
-/// --- DEFINITION OF A FILE ---
+// --- DEFINITION OF A FILE ---
 // File must be a logical representation of the file itself.
 // In this implementation, it contains a vector of Lines,
 // but a better implementation should simply have a way
 // to define what constitutes a line in the file.
 
 
-/// --- File x EditorFile ---
+// --- File x EditorFile ---
 // The difference between a File and a EditorFile is that the latter
 // possesses certain flags and metadata that the former, on its own,
 // does not need to know about.
 
 
-/// --- TYPES OF FILES ---
+// --- TYPES OF FILES ---
 // In total, there are three types of File that can exist
 // withing an Editor. What distinguishes them are the
 // 'filename' (in File struct) and 'new_file' (in EditorFile struct)
@@ -66,7 +79,7 @@
 // the file extension.
 
 
-/// --- VALID FILES AND FILE PERMISSIONS ---
+// --- VALID FILES AND FILE PERMISSIONS ---
 // A valid file (fd) for the editor is a file for which the user
 // has, at least, read permission; which means that if the user
 // loses read permission while the program is running, the file
@@ -78,6 +91,31 @@
 // See editor_handle_attrib_changed() in editor/core/action.c
 // for more informations on how the program handles permissions
 // and permission changes.
+
+
+/// @brief A logical representation of a file
+///
+/// A @b File should be the structure resposible for dealing
+/// directly with files, whether they are real/normal, that
+/// is, that exist properly in the filesystem, or virtual,
+/// that is, files that only exist in memory and
+/// that are created by editor.
+///
+/// A @a virtual file can be @b new or @b internal; the difference
+/// is that an @b internal file cannot be saved to disk. Naturally,
+/// when a @b new file is saved to disk, it loses its @a new state.
+///
+/// TODO: File::filename and File::absolute are really useful,
+/// but does it make sense to keep maintaining a relative?
+///
+/// TODO: discuss whether File should know about the existence of
+/// tokens.
+///
+/// TODO: review how File::tab_size is used. I know of a point
+/// that deserves attention: the fact that indentation context
+/// functions do not considers spaces at the beginning of the
+/// line as indentation if File::use_spaces is 0 and vice-versa.
+///
 typedef struct {
 	char* filename; // display name; must be freed
 	char*
@@ -122,6 +160,41 @@ typedef struct {
 	size_t tab_size;
 	int use_spaces; // ' ' instead of '\t'
 } File;
+
+
+/// @var File::filename
+///
+/// Name of the file inside the program.
+
+/// @var File::relative
+///
+/// Pathname of the file relative to the CWD of the running process
+
+/// @var File::absolute
+///
+/// Absolute pathname of the file
+
+/// @var File::lines
+///
+/// A @b Vector of lines
+
+/// @var File::dirty
+///
+/// Flag that indicates whether the file has unsaved changes
+
+/// @var File::has_dirty_line
+///
+/// Flag used during retokenization indicating whether
+/// the file has a line that should be retokenized
+
+/// @var File::tab_size
+///
+/// Number of spaces that visually equate to a tab
+
+/// @var File::use_spaces
+///
+/// Indicates whether the file is using \t or spaces as
+/// indentation
 
 /// Owned, prepared path fields for a File. Initialize with {0}; prepare leaves
 /// the current value unchanged on failure. A NULL path clears the fields; an

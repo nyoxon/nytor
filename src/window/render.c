@@ -85,22 +85,30 @@ static void draw_window_row(
 			row == w->cursor.pos.y ? &color->current_line
 								   : &color->text);
 
-		for (size_t i = 0; i < text_size; i++) {
+		for (size_t i = 0; i < text_size;) {
+			size_t cluster_len = 0;
+			size_t cell_width = grapheme_cluster_width(
+				text, i, text_x, w->tab_size, &cluster_len);
+			if (cluster_len == 0) {
+				cluster_len = 1;
+			}
 			uint32_t c = u32string_char(text, i);
-			size_t cell_width =
-				char_screen_width(c, text_x, w->tab_size);
 			size_t end = text_x + cell_width;
 
 			if (cell_width == 0) {
 				if (text_x >= left && text_x < right) {
-					u32_print_cp(c);
+					for (size_t k = 0; k < cluster_len; k++) {
+						u32_print_cp(u32string_char(text, i + k));
+					}
 				}
 
+				i += cluster_len;
 				continue;
 			}
 
 			if (end <= left) {
 				text_x = end;
+				i += cluster_len;
 				continue;
 			}
 
@@ -118,13 +126,15 @@ static void draw_window_row(
 				write_spaces(visible_width);
 				rendered_cells += visible_width;
 			}
-
 			else {
-				u32_print_cp(c);
-				rendered_cells += cell_width;
+				for (size_t k = 0; k < cluster_len; k++) {
+					u32_print_cp(u32string_char(text, i + k));
+				}
+				rendered_cells += visible_width;
 			}
 
 			text_x = end;
+			i += cluster_len;
 		}
 	}
 
