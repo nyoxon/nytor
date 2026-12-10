@@ -24,5 +24,7 @@ int test_editor_misc(void);
 int test_autocomplete(void);
 int test_editor_interaction(void);
 int test_unicode_gb(void);
+int test_lua_api(void);
+int test_u32string_extra(void);
 
 #endif

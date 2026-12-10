@@ -208,53 +208,95 @@ size_t u32string_size(const u32string* string)
 }
 
 
-// if use_spaces == 0, the returned value will be the number
-// of '\t'. in order to do cursor screen operations, you must
-// multiply that value by tab_size
-size_t u32string_get_indent(const u32string* string, int use_spaces)
+// Return the visual indentation width. Tabs count as tab_size columns.
+size_t u32string_get_indent(const u32string* string, size_t tab_size)
 {
 	size_t indent = 0;
 	size_t size = u32string_size(string);
-
-	uint32_t c = (use_spaces) ? U' ' : '\t';
-
-	while (indent < size && u32string_char(string, indent) == c) {
-		indent++;
+	size_t i = 0;
+	while (i < size) {
+		uint32_t c = u32string_char(string, i++);
+		if (c == U' ') {
+			indent++;
+		}
+		else if (c == U'\t') {
+			indent += tab_size;
+		}
+		else {
+			break;
+		}
 	}
 
 	return indent;
 }
 
-// if use_spaces == 0, indent must be the number of '\t' you want
-// to set at the beginning of the string
-void u32string_set_indent(
-	u32string* string, size_t indent, int use_spaces)
+size_t u32string_get_indent_size(const u32string* string)
 {
 	size_t i = 0;
 	size_t size = u32string_size(string);
-	uint32_t c = (use_spaces) ? U' ' : '\t';
+	while (i < size) {
+		uint32_t c = u32string_char(string, i);
+		if (c != U' ' && c != U'\t') {
+			break;
+		}
+		i++;
+	}
+	return i;
+}
 
-	while (i < size && u32string_char(string, i) == c) {
+void u32string_set_indent(
+	u32string* string, size_t indent, size_t tab_size, int use_spaces)
+{
+	size_t i = 0;
+	size_t size = u32string_size(string);
+	while (i < size &&
+		   (u32string_char(string, i) == U' ' ||
+			u32string_char(string, i) == U'\t'))
+	{
 		i++;
 	}
 
-	size_t new_size = indent + (size - i);
+	size_t tabs =
+		(!use_spaces && tab_size > 0) ? indent / tab_size : 0;
+	size_t spaces =
+		(use_spaces || tab_size == 0) ? indent : indent % tab_size;
+	size_t prefix = tabs + spaces;
+	size_t new_size = prefix + (size - i);
 	uint32_t* new_text = malloc(new_size * sizeof(*new_text));
 
 	if (!new_text) {
 		return;
 	}
 
-	for (size_t j = 0; j < indent; j++) {
-		new_text[j] = c;
+	for (size_t j = 0; j < tabs; j++) {
+		new_text[j] = U'\t';
+	}
+	for (size_t j = 0; j < spaces; j++) {
+		new_text[tabs + j] = U' ';
 	}
 
 	memcpy(
-		new_text + indent,
+		new_text + prefix,
 		u32string_into_ptr_const(string) + i,
 		(size - i) * sizeof(*new_text));
 
 	u32string_replace_text_raw(string, new_text, new_size);
+}
+
+void u32string_add_indent(
+	u32string* string, size_t indent, size_t tab_size, int use_space)
+{
+	if (!string || indent == 0 || tab_size == 0) {
+		return;
+	}
+
+	u32string tmp = u32string_new();
+	u32string_set_indent(&tmp, indent, tab_size, use_space);
+
+	u32string_prepend_raw(
+		string, u32string_into_ptr_const(&tmp), u32string_size(&tmp));
+
+	u32string_free(&tmp);
 }
 
 ssize_t u32string_find(

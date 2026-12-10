@@ -51,9 +51,19 @@ The target runs `scripts/gen_unicode_gb.py`, rewrites
 (so the generated header stays compatible with `make format-check`). Commit the
 UCD update and the regenerated header together.
 
+## Regenerating the conformance test
+
 The official conformance cases in `GraphemeBreakTest.txt` are mirrored in the
-checked-in test `tests/test_unicode_gb.c`; keep both in sync when changing the
-Unicode version.
+checked-in test `tests/test_unicode_gb.c` (so `make test` does not parse UCD
+text at runtime). Regenerate it after changing the Unicode version/data:
+
+```bash
+make unicode-test-data   # gmake unicode-test-data on FreeBSD
+```
+
+This runs `scripts/gen_unicode_gb_test.py` and applies `clang-format` when
+available. Keep `unicode-data` and `unicode-test-data` in sync with the same
+UCD version.
 
 ## Notes
 

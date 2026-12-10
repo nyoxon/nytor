@@ -2,6 +2,41 @@ This File should contain the changes made in the editor during the period betwee
 
 ### version: 1.3.1
 
+## 2026 (unreleased)
+
+### BUGFIX/CHANGE: Lua API consistency
+- `line_count()` now returns `-1` for invalid/prototype file indexes (instead of `false`).
+- `close_file()` and `close_current_file()` now return `-1` when the editor refuses to close the file (e.g. unsaved changes without force).
+- `change_file()` now reports failure (`-1`) instead of always returning success.
+- `set_name()` refreshes the prompt after a successful rename.
+- `set_tab_size()` and `set_use_spaces()` now return an integer result (`0`/new value on success, `-1` on invalid input).
+- `set_readonly()` and `insert()` now consistently return integer results.
+- `get_selection()` no longer leaks its temporary clipboard on copy failure.
+
+### ADDED: Lua script keybinds
+- Added `[scripts]` config section to bind keys to Lua plugins: `script_name = "ctrl+alt+x"`.
+- Script keybinds are resolved by plugin name (same lookup as `:lua`) and run synchronously; errors are shown in the status bar.
+- Config load now rejects script keybind conflicts with editor actions or other script bindings.
+- v1 limitation: no script arguments in keybind bindings.
+- Documented Lua scripts and the `nyt.*` API in `manual/nyt.1`.
+- Added runtime-guarded Lua API tests (`tests/test_lua_api.c`).
+- Fixed Lua-created no-callback windows to remain open after script execution while releasing the Lua runtime.
+- Lua runtime errors now show a sanitized one-line summary in the status bar; long/multiline errors also open a read-only `*lua-error*` internal buffer with the full message.
+
+### CHANGED: internal maintenance milestones
+- Unified config/theme parsing paths in `config_load()`/theme loading (shared key-value parsing and quoted-value handling).
+- Moved tokenization lifecycle ownership to `EditorFile` helpers; render/search/cmd now use `EditorFile` token APIs.
+- Removed a few unused includes in touched render/prompt modules.
+
+### ADDED: benchmark harness and memory results (Rounds 1–2)
+- Added `scripts/bench_memory.py`, a dependency-free PTY harness that samples
+  `VmRSS`/`VmHWM`, measures startup/shutdown, and writes CSV/summary output.
+- Added `scripts/bench_round2.py`, which varies file size and line length to
+  identify `Mem = a + b·S + c·N` separately and reports a heap-only fit.
+- Added `BENCHMARKS.md` documenting the Round 1 line-count matrix and the
+  Round 2 size × line-length matrix, including the allocator boundary found at
+  128 KiB line buffers.
+
 
 ### DATE: dd/mm/yy
 
@@ -54,7 +89,7 @@ This File should contain the changes made in the editor during the period betwee
   and the main editor's rendered text are covered as well.
 
 
-28/11/26
+## 28/11/26
 
 ### BUGFIX/CHANGE: window rendering
 
@@ -448,9 +483,84 @@ This was later superseded by the UAX #29 grapheme cluster boundary work below.
   keeping the existing Unicode/cursor API stable.
 - Added `tests/test_unicode_gb.c` conformance coverage generated from
   `unicode17/GraphemeBreakTest.txt` (766 cases).
-- Added `make unicode-data` to regenerate the compact GB tables from
+- Added `make unicode-data` / `make unicode-test-data` to regenerate the
+  compact GB tables and the checked-in `GraphemeBreakTest` C test from
   `unicode17/` (and reapply `clang-format` when available).
 - Documented terminal requirements for Unicode rendering (UTF-8 locale, VT/ANSI,
   mouse extensions, shaping/font coverage and wide-character width) in the
   README, and updated `LIMITATIONS.md` to distinguish UAX #29 segmentation from
   terminal-dependent shaping and width.
+
+
+### CHANGED: manual revision
+
+The manual format and content was revised
+
+### ADDED: New Lua API functions
+
+- set_indent(indent: integer, index: integer)
+- get_indent(line: integer)
+- set_name(name: string, index: integer)
+
+### CHANGED: indentation
+
+- The editor now treats both spaces and tabs as indentation at the beginning of a line.
+- `tab_size` continues to indicate the number of spaces equivalent to a `\t` character.
+- Regarding `set_indent` functions, the behavior is ambiguous if the desired indentation is not a multiple of `tab_size` and `use_spaces` is set to 0; in this case, the default behavior is to add the maximum possible number of tabs and then fill the remainder with spaces.
+
+### CHANGED/FIXED: Lua plugin API
+
+- Fixed Lua `line_count()` to return the real line count for normal files (and
+  a clear invalid/prototype error) instead of a boolean.
+- Fixed Lua `set_line_dirty(line)` to target the current file's line (1-based),
+  mark file/line dirty, and return an error for out-of-range lines.
+- Fixed `close_file()` / `close_current_file()` to return an explicit error when
+  the close is not performed (e.g. dirty non-forced close), instead of reporting
+  success.
+- `set_name()` now refreshes the prompt after a successful rename.
+- `set_use_spaces()` now toggles the actual file setting and returns a result.
+- `window("center", content, callback)` (ROADMAP) creates a centered window from
+  Lua; callback receives `(index, line)` and can return `0` keep open / `1`
+  close / `2` quit. Window creation fails if a window is already active, and the
+  Lua runtime is kept alive only while a Lua-owned window callback is active.
+- Added small Lua helpers: `has_window()` and `close_window()`.
+
+
+## 08/10/26
+
+Benchmarks and mathematical models were used to confirm the fact that the editor loves to consume memory.
+
+Basically, the resident memory size (RSS) of a process can be modeled—with a surprisingly high R²—using the following model:
+
+mem = 2.8 MiB + 4.003 B/byte + 128.5 B/line
+
+That is, it grows linearly with the file size (S) and the number of lines (N): mem = O(S + N).
+
+The cost per line becomes highly significant in extreme cases. For example, the process needs 700 MiB to handle a 10 MiB file with 1 character per line. This cost is primarily due to the high overhead of the `Line` structure. In the previous example, around 500 MiB is used only for Line overhead (not counting the rest of the virtual memory that isn't being used).
+
+The issue with trying to reduce Line's overhead—and it is possible to reduce it drastically—is the momentary loss of abstraction and the complexity of having to handle memory manually; however, this is something that could be considered further down the line.
+
+## 09/10/26
+
+
+### REVIEW: The Lua API has been reviewed, documented and extended
+
+There were never any serious issues within the API—just some inconsistencies in names and signatures. Several functions, especially those that take the current file into account, have been added.
+
+Various functions that can fail and that return something other than an integer now return (integer, value). This integer should indicate whether the operation was successful.
+
+### BUGFIX: rendering
+
+There were some serious issues with the editor's rendering. I gradually learned what some of them meant as they appeared and I seemingly fixed them.
+
+The first problem was the lack of buffering during rendering: making many direct calls to `write` carries a significant cost.
+
+The other problem was rendering parts of the editor that do not need to be rendered, which caused the parts that actually do need to be rendered to behave in an visually inappropriate way. This motivated the creation of a better mechanism for deciding when the renderer and its components should be rendered, as opposed to a simple `need_render` flag in the main loop.
+
+There are a few other minor issues that don't warrant much comment.
+
+
+### CHANGED: bash lexer
+
+The Bash lexer I wrote was extremely limited, and it wasn't worth
+fixing. Therefore, it has been rewritten and now correctly covers virtually all Bash feature in the best way it can.

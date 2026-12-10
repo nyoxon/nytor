@@ -365,9 +365,10 @@ void editor_selection_clear(Editor* editor);
 /// while a selection is already active.
 ///
 /// @param editor Pointer to a @b Editor
+/// @param editor Select the beginning of the next line
 ///
 /// @note Set Editor::selecting to 0
-void editor_selection_complete(Editor* editor);
+void editor_selection_complete(Editor* editor, int select_next);
 
 
 /// @brief Select the current line
@@ -376,9 +377,10 @@ void editor_selection_complete(Editor* editor);
 /// deleted
 ///
 /// @param editor Pointer to a @b Editor
+/// @param editor Select the beginning of the next line
 ///
 /// @note Set Editor::selecting to 0
-void editor_select_line(Editor* editor);
+void editor_select_line(Editor* editor, int select_next);
 
 
 /// @brief Select the entire file

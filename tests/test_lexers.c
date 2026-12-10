@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "plugins/plugin.h"
+#include "util/types/u32string.h"
 
 static int check_lexer(const char* path, const uint32_t* line, size_t len) {
 	void* handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
@@ -73,5 +74,108 @@ int test_lexers(void) {
 		sizeof(rust) / sizeof(*rust) - 1) == 0);
 	CHECK(check_lexer("build/plugins/lexers/python/python_lexer.so", python,
 		sizeof(python) / sizeof(*python) - 1) == 0);
+
+	/* Bash lexer: specific multiline/stateful behavior (rewritten lexer). */
+	{
+		const struct language_plugin* plugin = NULL;
+		void* handle = dlopen("build/plugins/lexers/bash/bash_lexer.so",
+			RTLD_NOW | RTLD_LOCAL);
+		CHECK(handle != NULL);
+		plugin_init_t init;
+		void* symbol = dlsym(handle, "plugin_init");
+		memcpy(&init, &symbol, sizeof(init));
+		CHECK(init != NULL);
+		plugin = init();
+		CHECK(plugin && plugin->create_lexer && plugin->rules);
+		CHECK(plugin->rules->pair_count >= 5);
+
+		struct lexer* lexer = plugin->create_lexer();
+		CHECK(lexer && lexer->tokenize_line);
+		struct token tokens[256];
+		enum lex_state state = LEX_STATE_NORMAL;
+
+		uint32_t line1[256];
+		size_t n1 = 0;
+		const char* s1 = "echo \"hello $name\" # c";
+		for (size_t i = 0; s1[i]; i++) line1[n1++] = (unsigned char)s1[i];
+		size_t c1 = lexer->tokenize_line(lexer, line1, n1, tokens,
+			ARRAY_SIZE(tokens), LEX_STATE_NORMAL, &state);
+		CHECK(c1 > 0);
+		CHECK(state == LEX_STATE_NORMAL);
+		CHECK(tokens[0].highlight == HL_LIB_FUNCTION || tokens[0].highlight == HL_POSIX);
+		int saw_string = 0, saw_comment = 0, saw_constant = 0;
+		for (size_t i = 0; i < c1; i++) {
+			if (tokens[i].highlight == HL_STRING) saw_string = 1;
+			if (tokens[i].highlight == HL_COMMENT) saw_comment = 1;
+			if (tokens[i].highlight == HL_CONSTANT) saw_constant = 1;
+		}
+		CHECK(saw_string && saw_comment && saw_constant);
+
+		/* heredoc start propagates state */
+		uint32_t line2[64]; size_t n2 = 0;
+		const char* s2 = "cat <<EOF";
+		for (size_t i = 0; s2[i]; i++) line2[n2++] = (unsigned char)s2[i];
+		lexer->tokenize_line(lexer, line2, n2, tokens, ARRAY_SIZE(tokens),
+			LEX_STATE_NORMAL, &state);
+		CHECK(state == LEX_STATE_BASH_HEREDOC);
+
+		uint32_t line3[64]; size_t n3 = 0;
+		const char* s3 = "hello $USER";
+		for (size_t i = 0; s3[i]; i++) line3[n3++] = (unsigned char)s3[i];
+		size_t c3 = lexer->tokenize_line(lexer, line3, n3, tokens,
+			ARRAY_SIZE(tokens), state, &state);
+		CHECK(c3 > 0);
+		CHECK(state == LEX_STATE_BASH_HEREDOC);
+		int heredoc_has_const = 0;
+		for (size_t i = 0; i < c3; i++) {
+			if (tokens[i].highlight == HL_CONSTANT) heredoc_has_const = 1;
+		}
+		CHECK(heredoc_has_const);
+
+		uint32_t line4[8]; size_t n4 = 0;
+		const char* s4 = "EOF";
+		for (size_t i = 0; s4[i]; i++) line4[n4++] = (unsigned char)s4[i];
+		lexer->tokenize_line(lexer, line4, n4, tokens, ARRAY_SIZE(tokens),
+			state, &state);
+		CHECK(state == LEX_STATE_NORMAL);
+
+		/* quoted heredoc delimiter disables expansion */
+		const char* s5 = "cat <<'EOF'";
+		uint32_t line5[64]; size_t n5 = 0;
+		for (size_t i = 0; s5[i]; i++) line5[n5++] = (unsigned char)s5[i];
+		lexer->tokenize_line(lexer, line5, n5, tokens, ARRAY_SIZE(tokens),
+			LEX_STATE_NORMAL, &state);
+		CHECK(state == LEX_STATE_BASH_HEREDOC_NOEXPAND);
+		const char* s6 = "$USER";
+		uint32_t line6[64]; size_t n6 = 0;
+		for (size_t i = 0; s6[i]; i++) line6[n6++] = (unsigned char)s6[i];
+		size_t c6 = lexer->tokenize_line(lexer, line6, n6, tokens,
+			ARRAY_SIZE(tokens), state, &state);
+		CHECK(c6 == 1);
+		CHECK(tokens[0].highlight == HL_STRING);
+		const char* s7 = "EOF";
+		uint32_t line7[8]; size_t n7 = 0;
+		for (size_t i = 0; s7[i]; i++) line7[n7++] = (unsigned char)s7[i];
+		lexer->tokenize_line(lexer, line7, n7, tokens, ARRAY_SIZE(tokens),
+			state, &state);
+		CHECK(state == LEX_STATE_NORMAL);
+
+		/* multiline double quote */
+		const char* s8 = "echo \"hello";
+		uint32_t line8[64]; size_t n8 = 0;
+		for (size_t i = 0; s8[i]; i++) line8[n8++] = (unsigned char)s8[i];
+		lexer->tokenize_line(lexer, line8, n8, tokens, ARRAY_SIZE(tokens),
+			LEX_STATE_NORMAL, &state);
+		CHECK(state == LEX_STATE_BASH_DQUOTE);
+		const char* s9 = "world\"";
+		uint32_t line9[64]; size_t n9 = 0;
+		for (size_t i = 0; s9[i]; i++) line9[n9++] = (unsigned char)s9[i];
+		lexer->tokenize_line(lexer, line9, n9, tokens, ARRAY_SIZE(tokens),
+			state, &state);
+		CHECK(state == LEX_STATE_NORMAL);
+
+		if (lexer->destroy) lexer->destroy(lexer); else free(lexer);
+		dlclose(handle);
+	}
 	return 0;
 }

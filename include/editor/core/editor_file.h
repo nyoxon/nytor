@@ -600,5 +600,12 @@ void editor_file_set_readonly(EditorFile* ef);
 /// @return Negative means that an error occurred
 int editor_file_set_writeable(EditorFile* ef);
 
+/* Token/highlight helpers (EditorFile owns lexer/tokenization state). */
+void editor_file_create_tokens(EditorFile* ef);
+void editor_file_recalculate_tokens(
+	EditorFile* ef, ssize_t* start, ssize_t* end);
+void editor_file_destroy_tokens(EditorFile* ef);
+Vector* editor_file_get_line_tokens(EditorFile* ef, size_t y);
+
 
 #endif

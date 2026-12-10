@@ -265,18 +265,16 @@ insert_delimiter_pair(Editor* editor, Position cursor_remove)
 	int use_spaces = editor_get_actual_file(editor)->file.use_spaces;
 
 	size_t indent;
-	size_t tab_size = (use_spaces)
-		? editor_get_actual_file(editor)->file.tab_size
-		: 1;
+	size_t tab_size = editor_get_actual_file(editor)->file.tab_size;
 
-	uint32_t c = (use_spaces) ? U' ' : U'\t';
 
 	{
 		const u32string* prev_text = file_get_line_text_const(
 			&editor_get_actual_file(editor)->file,
 			editor->cursor.pos.y - 1);
 
-		indent = u32string_get_indent(prev_text, use_spaces);
+		indent = u32string_get_indent(
+			prev_text, editor_get_actual_file(editor)->file.tab_size);
 	}
 
 	size_t new_indent = indent + tab_size;
@@ -288,11 +286,12 @@ insert_delimiter_pair(Editor* editor, Position cursor_remove)
 			&editor_get_actual_file(editor)->file,
 			editor->cursor.pos.y);
 
-		for (size_t i = 0; i < new_indent; i++) {
-			u32string_insert(text, c, i);
-		}
-
-		editor->cursor.pos.x += new_indent;
+		u32string_set_indent(
+			text,
+			new_indent,
+			editor_get_actual_file(editor)->file.tab_size,
+			use_spaces);
+		editor->cursor.pos.x += u32string_get_indent_size(text);
 	}
 
 	ret = file_insert_newline(
@@ -309,21 +308,38 @@ insert_delimiter_pair(Editor* editor, Position cursor_remove)
 	u32string* closing = file_get_line_text(
 		&editor_get_actual_file(editor)->file, editor->cursor.pos.y);
 
-	u32string_set_indent(closing, indent, use_spaces);
+	u32string_set_indent(
+		closing,
+		indent,
+		editor_get_actual_file(editor)->file.tab_size,
+		use_spaces);
 
 	editor_cursor_move(
-		editor, (Position){new_indent, editor->cursor.pos.y - 1});
+		editor,
+		(Position){u32string_get_indent_size(file_get_line_text(
+					   &editor_get_actual_file(editor)->file,
+					   editor->cursor.pos.y - 1)),
+				   editor->cursor.pos.y - 1});
 
 	Position cursor_insert = editor->cursor.pos;
 
 	Position start = cursor_remove;
-	Position end = (Position){indent, editor->cursor.pos.y + 1};
+	Position end = (Position){u32string_get_indent_size(closing),
+							  editor->cursor.pos.y + 1};
 
 	u32string text = u32string_from((char[]){'\n', '\0'});
 
-	for (size_t i = 0; i < new_indent; i++) {
-		u32string_push(&text, c);
-	}
+	u32string prefix = u32string_new();
+	u32string_set_indent(
+		&prefix,
+		new_indent,
+		editor_get_actual_file(editor)->file.tab_size,
+		use_spaces);
+	u32string_append_raw(
+		&text,
+		u32string_into_ptr_const(&prefix),
+		u32string_size(&prefix));
+	u32string_free(&prefix);
 
 	u32string_push(&text, U'\n');
 
@@ -450,11 +466,7 @@ insert_newline_and_indent(Editor* editor, Position cursor_remove)
 	int use_spaces = editor_get_actual_file(editor)->file.use_spaces;
 
 	size_t indent;
-	size_t tab_size = (use_spaces)
-		? editor_get_actual_file(editor)->file.tab_size
-		: 1;
-
-	uint32_t c = (use_spaces) ? U' ' : U'\t';
+	size_t tab_size = editor_get_actual_file(editor)->file.tab_size;
 
 	int prev_has_open_delimiter = 0;
 
@@ -463,31 +475,49 @@ insert_newline_and_indent(Editor* editor, Position cursor_remove)
 			&editor_get_actual_file(editor)->file,
 			editor->cursor.pos.y - 1);
 
-		indent = u32string_get_indent(prev_text, use_spaces);
+		indent = u32string_get_indent(
+			prev_text, editor_get_actual_file(editor)->file.tab_size);
 
 		prev_has_open_delimiter = has_open_delimiter_in_line(
 			editor, u32string_size(prev_text), prev_text);
-
-		if (indent > 0 && u32string_is_empty(prev_text)) {
-			u32string_set_indent(prev_text, 0, use_spaces);
-		}
 	}
 
 	size_t new_indent =
 		(prev_has_open_delimiter) ? indent + tab_size : indent;
 
+	u32string prefix = u32string_new();
+	u32string_set_indent(
+		&prefix,
+		new_indent,
+		editor_get_actual_file(editor)->file.tab_size,
+		use_spaces);
+
+	size_t new_indent_size = u32string_get_indent_size(&prefix);
+
 	{
+		// Imagine: prev = hello and text = \tworld
+		// therefore, new_indent = 0, new_indent_size = 0
 		u32string* text = file_get_line_text(
 			&editor_get_actual_file(editor)->file,
 			editor->cursor.pos.y);
 
-		for (size_t i = 0; i < new_indent; i++) {
-			u32string_insert(text, c, i);
-		}
+		// Calling u32string_set_indent with the sum
+		// new_indent + u32string_get_indent(text) would not
+		// be entirely correct, as the indentation format
+		// of text might end up changing. for example:
+		// new_indent = 4, indent(text) = 4, text = "    hello", tab_size = 4, ie
+		// the 4 indentation in the text consists of 4 spaces.
+		// If use_spaces = 0, then these 4 spaces will become a \t.
+		// Therefore, add_indent is called to preserve this indentation
+		u32string_add_indent(
+			text,
+			new_indent,
+			editor_get_actual_file(editor)->file.tab_size,
+			use_spaces);
 	}
 
 	editor_cursor_move(
-		editor, (Position){new_indent, editor->cursor.pos.y});
+		editor, (Position){new_indent_size, editor->cursor.pos.y});
 
 	Position cursor_insert = editor->cursor.pos;
 	Position start = cursor_remove;
@@ -495,9 +525,11 @@ insert_newline_and_indent(Editor* editor, Position cursor_remove)
 
 	u32string text = u32string_from((char[]){'\n', '\0'});
 
-	for (size_t i = 0; i < new_indent; i++) {
-		u32string_push(&text, c);
-	}
+	u32string_append_raw(
+		&text,
+		u32string_into_ptr_const(&prefix),
+		u32string_size(&prefix));
+	u32string_free(&prefix);
 
 	Operation op = operation_create_insert(
 		start, end, cursor_remove, cursor_insert, text);
@@ -799,14 +831,14 @@ static int delete_delimiter_pair(Editor* editor, Result* result)
 
 	// the size of a delimiter is assumed to be equal
 	// to 1
-	editor_move_cursor_right(editor);
+
+	editor->cursor.pos.x--; // x > 0, true
 
 	for (size_t i = 0; i < 2; i++) {
 		ret = file_delete_char(
 			&editor_get_actual_file(editor)->file,
-			editor->cursor.pos);
-
-		editor_move_cursor_left(editor);
+			(Position){editor->cursor.pos.x + 1,
+					   editor->cursor.pos.y});
 
 		if (ret < 0) {
 			result_set_error(
@@ -817,6 +849,8 @@ static int delete_delimiter_pair(Editor* editor, Result* result)
 			return EIE_FATAL_ERROR;
 		}
 	}
+
+	editor_cursor_update(editor);
 
 	Position cursor_remove = editor->cursor.pos;
 	Position start = editor->cursor.pos;
@@ -1381,6 +1415,25 @@ int editor_indent_selection_or_line(
 
 // --- UNINDENT ---
 
+static size_t
+unindent_character_delta(const File* file, const u32string* line)
+{
+	size_t old_size = u32string_get_indent_size(line);
+	size_t indent = u32string_get_indent(line, file->tab_size);
+	size_t remaining =
+		(indent >= file->tab_size) ? indent - file->tab_size : 0;
+	size_t new_size = file->use_spaces || file->tab_size == 0
+		? remaining
+		: remaining / file->tab_size + remaining % file->tab_size;
+
+	return (old_size >= new_size) ? old_size - new_size : 0;
+}
+
+static size_t subtract_clamped(size_t value, size_t amount)
+{
+	return (value >= amount) ? value - amount : 0;
+}
+
 
 /// @brief Unindent a single line
 ///
@@ -1407,12 +1460,6 @@ static int unindent_line(Editor* editor, size_t y, Result* result)
 	int ret = EIE_OK;
 	Position cursor_insert = editor->cursor.pos;
 
-	int use_spaces = editor_get_actual_file(editor)->file.use_spaces;
-
-	size_t tab_size = (use_spaces)
-		? editor_get_actual_file(editor)->file.tab_size
-		: 1;
-
 	size_t move_cursor = 0;
 
 	{
@@ -1420,9 +1467,8 @@ static int unindent_line(Editor* editor, size_t y, Result* result)
 			&editor_get_actual_file(editor)->file,
 			editor->cursor.pos.y);
 
-		size_t indent = u32string_get_indent(line, use_spaces);
-
-		move_cursor = (indent >= tab_size) ? tab_size : indent;
+		move_cursor = unindent_character_delta(
+			&editor_get_actual_file(editor)->file, line);
 	}
 
 	ret = file_unindent_a_line(
@@ -1439,8 +1485,9 @@ static int unindent_line(Editor* editor, size_t y, Result* result)
 	if (editor->cursor.pos.y == y) {
 		editor_cursor_move(
 			editor,
-			(Position){editor->cursor.pos.x - move_cursor,
-					   editor->cursor.pos.y});
+			(Position){
+				subtract_clamped(editor->cursor.pos.x, move_cursor),
+				editor->cursor.pos.y});
 	}
 
 	Position cursor_remove = editor->cursor.pos;
@@ -1452,11 +1499,13 @@ static int unindent_line(Editor* editor, size_t y, Result* result)
 
 	if (editor->sel.active) {
 		if (editor->sel.start.y == y) {
-			editor->sel.start.x -= move_cursor;
+			editor->sel.start.x =
+				subtract_clamped(editor->sel.start.x, move_cursor);
 		}
 
 		if (editor->sel.end.y == y) {
-			editor->sel.end.x -= move_cursor;
+			editor->sel.end.x =
+				subtract_clamped(editor->sel.end.x, move_cursor);
 		}
 	}
 
@@ -1496,19 +1545,13 @@ static int unindent_selection(Editor* editor, Result* result)
 	// needs to move
 	size_t move_cursor = 0;
 
-	int use_spaces = editor_get_actual_file(editor)->file.use_spaces;
-	size_t tab_size = (use_spaces)
-		? editor_get_actual_file(editor)->file.tab_size
-		: 1;
-
 	{
 		const u32string* line_text = file_get_line_text_const(
 			&editor_get_actual_file(editor)->file,
 			editor->cursor.pos.y);
 
-		size_t indent = u32string_get_indent(line_text, use_spaces);
-
-		move_cursor = (indent >= tab_size) ? tab_size : indent;
+		move_cursor = unindent_character_delta(
+			&editor_get_actual_file(editor)->file, line_text);
 	}
 
 	ret = file_unindent_selection(
@@ -1520,8 +1563,9 @@ static int unindent_selection(Editor* editor, Result* result)
 
 	editor_cursor_move(
 		editor,
-		(Position){editor->cursor.pos.x - move_cursor,
-				   editor->cursor.pos.y});
+		(Position){
+			subtract_clamped(editor->cursor.pos.x, move_cursor),
+			editor->cursor.pos.y});
 
 	Position cursor_remove = editor->cursor.pos;
 	Position start = a; // only y coord is important

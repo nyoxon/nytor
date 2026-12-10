@@ -46,7 +46,16 @@ size_t u32string_print(const u32string* string);
 size_t u32string_printn(const u32string* string, size_t n);
 
 void u32string_set_indent(
-	u32string* string, size_t indent, int use_spaces);
+	u32string* string,
+	size_t indent,
+	size_t tab_size,
+	int use_spaces);
+
+void u32string_add_indent(
+	u32string* string,
+	size_t indent,
+	size_t tab_size,
+	int use_spaces);
 
 void u32string_reserve(u32string* string, size_t capacity);
 
@@ -130,7 +139,8 @@ int u32string_is_comment(
 	size_t comment_fmt_size);
 
 size_t u32string_size(const u32string* string);
-size_t u32string_get_indent(const u32string* string, int use_spaces);
+size_t u32string_get_indent(const u32string* string, size_t tab_size);
+size_t u32string_get_indent_size(const u32string* string);
 
 ssize_t u32string_find(
 	const u32string* string,

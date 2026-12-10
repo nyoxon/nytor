@@ -2,13 +2,13 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
-#include <assert.h>
 
 #include "util/types/u32string.h"
 #include "util/files.h"
 #include "util/types/cursor.h"
 #include "editor/core/prompt.h"
 #include "util/unicode.h"
+#include "terminal/output.h"
 
 const char PROMPT_SAVED[] = "saved";
 const char PROMPT_REPLACE[] = "to replace: ";
@@ -178,64 +178,64 @@ void prompt_update_size(Prompt* pt, TerminalSize tsize)
 		&pt->tsize);
 }
 
-static void move_terminal_cursor(size_t x, size_t y)
-{
-	char buf[32];
-	int len =
-		snprintf(buf, sizeof(buf), "\033[%zu;%zuH", y + 1, x + 1);
-	write(STDOUT_FILENO, buf, len);
-}
-
-static void prompt_move_screen_cursor(const Prompt* pt)
+static void
+prompt_move_screen_cursor(const Prompt* pt, TermOutput* out)
 {
 	size_t cursor_screen_x = prompt_cursor_screen_x(pt);
 
 	Position screen_cursor = (Position){
 		cursor_screen_x - pt->view.col_offset, pt->tsize.rows + 1};
 
-	move_terminal_cursor(screen_cursor.x, screen_cursor.y);
+	term_output_move_cursor(out, screen_cursor.x, screen_cursor.y);
 }
 
-void prompt_drawn(
+void prompt_draw(
 	Prompt* pt, const struct style* style, const TerminalSize* tsize)
 {
 	if (!pt->active) {
 		return;
 	}
 
-	char tmp[50];
-	snprintf(tmp, sizeof(tmp), "\x1b[%zu;1H", tsize->rows + 1);
+	// Keep cursor/scroll consistent before rendering.
+	pt->tsize = *tsize;
+	if (pt->type == PT_INTERACTIVE) {
+		size_t buf_size = u32string_size(&pt->buf);
+		if (pt->cursor.pos.x > buf_size) {
+			pt->cursor.pos.x = buf_size;
+		}
+		cursor_snap_to_grapheme(&pt->cursor, &pt->buf);
+		prompt_cursor_update(pt);
+	}
 
-	write(STDOUT_FILENO, tmp, strlen(tmp));
-	write(STDOUT_FILENO, "\x1b[K", 3);
+	TermOutput out;
+	term_output_init(&out);
 
-	write_color(style);
+	term_output_move_cursor(&out, 0, tsize->rows);
+	term_output_clear_line(&out);
+	term_output_write_color(&out, style);
 
 	if (pt->invert_color) {
-		invert_color();
+		term_output_invert_color(&out);
 	}
 
 	size_t label_size = u32string_size(&pt->label);
 	size_t buf_size = u32string_size(&pt->buf);
 
 	size_t sizes_sum = 0;
-
 	sizes_sum += file_to_screen_x(&pt->label, label_size, 0);
-
 	sizes_sum += file_to_screen_x(&pt->buf, buf_size, 0);
 
 	ssize_t remaining = tsize->cols;
-	size_t MAX = tsize->cols;
+	size_t visible_cols = tsize->cols;
 
-	if (sizes_sum <= MAX) {
-		u32string_print(&pt->label);
-		u32string_print(&pt->buf);
-
-		remaining -= sizes_sum;
+	if (sizes_sum <= visible_cols) {
+		term_output_u32_range(&out, &pt->label, 0, label_size);
+		term_output_u32_range(&out, &pt->buf, 0, buf_size);
+		remaining -= (ssize_t)sizes_sum;
 	}
-
 	else {
 		size_t start = pt->view.col_offset;
+		size_t right = start + visible_cols;
 		size_t screen_x = 0;
 
 		for (size_t i = 0; i < label_size && remaining > 0;) {
@@ -250,18 +250,18 @@ void prompt_drawn(
 				i += cl.len;
 				continue;
 			}
-			if (screen_x >= start + (size_t)remaining) {
+			if (screen_x >= right) {
 				break;
 			}
 			UnicodeClusterView v = unicode_cluster_view(
-				screen_x, cl.width, start, start + (size_t)remaining);
+				screen_x, cl.width, start, right);
 			if (v.clipped || cl.width == 0 ||
 				!u32_is_printable(cl.cp))
 			{
 				if (cl.width == 0 && !v.clipped) {
 					for (size_t k = 0; k < cl.len; k++) {
-						u32_print_cp(
-							u32string_char(&pt->label, i + k));
+						term_output_u32_cp(
+							&out, u32string_char(&pt->label, i + k));
 					}
 				}
 				else if (
@@ -273,14 +273,14 @@ void prompt_drawn(
 					hex[0] =
 						digits[((unsigned char)cl.cp >> 4) & 0xF];
 					hex[1] = digits[((unsigned char)cl.cp) & 0xF];
-					write(STDOUT_FILENO, hex, 2);
+					term_output_write(&out, hex, 2);
 					remaining -= 2;
 				}
 				else {
 					for (size_t k = 0; k < v.visible && remaining > 0;
 						 k++)
 					{
-						write(STDOUT_FILENO, " ", 1);
+						term_output_repeat(&out, ' ', 1);
 						remaining--;
 					}
 				}
@@ -289,7 +289,8 @@ void prompt_drawn(
 				continue;
 			}
 			for (size_t k = 0; k < cl.len; k++) {
-				u32_print_cp(u32string_char(&pt->label, i + k));
+				term_output_u32_cp(
+					&out, u32string_char(&pt->label, i + k));
 			}
 			remaining -= (ssize_t)cl.width;
 			screen_x = end;
@@ -301,6 +302,7 @@ void prompt_drawn(
 			file_to_screen_x(&pt->label, label_size, 0);
 		size_t buf_start =
 			start > label_screen ? start - label_screen : 0;
+		size_t buf_right = buf_start + visible_cols;
 		screen_x = 0;
 		for (size_t i = 0; i < buf_size && remaining > 0;) {
 			UnicodeCluster cl;
@@ -313,20 +315,18 @@ void prompt_drawn(
 				i += cl.len;
 				continue;
 			}
-			if (screen_x >= buf_start + (size_t)remaining) {
+			if (screen_x >= buf_right) {
 				break;
 			}
 			UnicodeClusterView v = unicode_cluster_view(
-				screen_x,
-				cl.width,
-				buf_start,
-				buf_start + (size_t)remaining);
+				screen_x, cl.width, buf_start, buf_right);
 			if (v.clipped || cl.width == 0 ||
 				!u32_is_printable(cl.cp))
 			{
 				if (cl.width == 0 && !v.clipped) {
 					for (size_t k = 0; k < cl.len; k++) {
-						u32_print_cp(u32string_char(&pt->buf, i + k));
+						term_output_u32_cp(
+							&out, u32string_char(&pt->buf, i + k));
 					}
 				}
 				else if (
@@ -338,14 +338,14 @@ void prompt_drawn(
 					hex[0] =
 						digits[((unsigned char)cl.cp >> 4) & 0xF];
 					hex[1] = digits[((unsigned char)cl.cp) & 0xF];
-					write(STDOUT_FILENO, hex, 2);
+					term_output_write(&out, hex, 2);
 					remaining -= 2;
 				}
 				else {
 					for (size_t k = 0; k < v.visible && remaining > 0;
 						 k++)
 					{
-						write(STDOUT_FILENO, " ", 1);
+						term_output_repeat(&out, ' ', 1);
 						remaining--;
 					}
 				}
@@ -354,7 +354,8 @@ void prompt_drawn(
 				continue;
 			}
 			for (size_t k = 0; k < cl.len; k++) {
-				u32_print_cp(u32string_char(&pt->buf, i + k));
+				term_output_u32_cp(
+					&out, u32string_char(&pt->buf, i + k));
 			}
 			remaining -= (ssize_t)cl.width;
 			screen_x = end;
@@ -362,20 +363,20 @@ void prompt_drawn(
 		}
 	}
 
-	if (remaining <= 0) {
+	if (remaining < 0) {
 		remaining = 0;
 	}
-
-	char buf[remaining + 1];
-	memset(buf, ' ', remaining + 1);
-
-	write(STDOUT_FILENO, buf, remaining + 1);
+	// Avoid writing the terminal's last column on the bottom row: that can
+	// trigger autowrap/scroll and make the prompt flicker.
+	term_output_repeat(&out, ' ', (size_t)remaining);
 
 	if (pt->type == PT_INTERACTIVE) {
-		prompt_move_screen_cursor(pt);
+		prompt_move_screen_cursor(pt, &out);
+		term_output_show_cursor(&out);
 	}
 
-	reset_color();
+	term_output_reset_color(&out);
+	term_output_flush(&out);
 }
 
 int prompt_has_label(const Prompt* pt, const char* label)
@@ -500,21 +501,24 @@ int prompt_buf_to_u8string(const Prompt* pt, char** string)
 void prompt_cursor_update(Prompt* pt)
 {
 	size_t text_cols = pt->tsize.cols;
+	size_t cursor_x = prompt_cursor_screen_x(pt);
 
-	while (prompt_cursor_screen_x(pt) >=
-		   text_cols + pt->view.col_offset)
-	{
-		pt->view.col_offset += text_cols - 4;
+	if (text_cols == 0) {
+		pt->view.col_offset = 0;
+		return;
 	}
 
-	while (prompt_cursor_screen_x(pt) < pt->view.col_offset) {
-		if (pt->view.col_offset >= text_cols) {
-			pt->view.col_offset -= text_cols - 4;
-		}
-
-		else {
+	if (cursor_x < pt->view.col_offset) {
+		if (cursor_x < text_cols) {
 			pt->view.col_offset = 0;
 		}
+		else {
+			pt->view.col_offset = cursor_x;
+		}
+	}
+
+	if (cursor_x >= pt->view.col_offset + text_cols) {
+		pt->view.col_offset = cursor_x - text_cols + 1;
 	}
 }
 

@@ -126,6 +126,10 @@ typedef struct {
 	Window window;
 	int autocomp_prompt_type;
 	size_t autocomp_prompt_prefix_start;
+
+	void* lua_window_state;
+	void* lua_window_api;
+	int lua_window_callback_ref;
 } Editor;
 
 
@@ -431,6 +435,9 @@ void editor_sync_cursor(Editor* editor);
 ///
 /// @pre The actual_file must be a loaded @b EditorFile
 void editor_clamp_cursor_to_view(Editor* editor);
+
+/// @brief Close the active window and release any Lua window state.
+void editor_close_window(Editor* editor);
 
 
 /// @brief Calculate the gutter width

@@ -47,6 +47,7 @@
 #endif
 
 #include "editor/editor.h"
+#include "plugins/lua_plugin.h"
 #include "editor/core/history.h"
 #include "util/files.h"
 #include "util/types/u32string.h"
@@ -406,6 +407,9 @@ int editor_init(
 	editor->selecting = 0;
 
 	editor->has_window = 0;
+	editor->lua_window_state = NULL;
+	editor->lua_window_api = NULL;
+	editor->lua_window_callback_ref = -1;
 
 	return 0;
 }
@@ -511,15 +515,14 @@ void editor_free(Editor* editor)
 		close(editor->log.fd);
 	}
 
-	if (editor->has_window) {
-		window_close(&editor->window);
-	}
+	editor_close_window(editor);
 
 	if (editor->file_watch_fd >= 0) {
 		close(editor->file_watch_fd);
 	}
 
 	destroy_lang_plugins(&editor->lang_plugins_data);
+	config_free(&editor->config);
 }
 
 
@@ -622,6 +625,44 @@ static int check_keybinds(const struct config* config)
 		free(action2);
 
 		return -1;
+	}
+
+	size_t script_index = (size_t)-1;
+	int action_index = -1;
+	int conflict = config_check_script_keybind_conflicts(
+		config, &script_index, &action_index);
+	if (conflict == 1 &&
+		script_index < config->script_keybinds.size &&
+		action_index >= 0)
+	{
+		const struct script_keybind* s =
+			vector_get_const(&config->script_keybinds, script_index);
+		char* action = str_action(action_index);
+		fprintf(
+			stderr,
+			"script keybind '%s' conflicts with action '%s'\n",
+			s->name,
+			action);
+		free(action);
+		return -1;
+	}
+	if (conflict == 2 &&
+		script_index < config->script_keybinds.size &&
+		action_index <= -2)
+	{
+		size_t other = (size_t)(-(action_index + 2));
+		if (other < config->script_keybinds.size) {
+			const struct script_keybind* s = vector_get_const(
+				&config->script_keybinds, script_index);
+			const struct script_keybind* o =
+				vector_get_const(&config->script_keybinds, other);
+			fprintf(
+				stderr,
+				"script keybinds '%s' and '%s' are equal\n",
+				s->name,
+				o->name);
+			return -1;
+		}
 	}
 
 	return 0;
@@ -1027,14 +1068,14 @@ static int editor_load_config(Editor* editor)
 
 	if (config_ret == -2) {
 		if (handle_config_error(&config) < 0) {
-			vector_free(&config.language_plugins);
+			config_free(&config);
 			return -1;
 		}
 	}
 
 	else if (config_ret == 0) {
 		if (check_keybinds(&config) < 0) {
-			vector_free(&config.language_plugins);
+			config_free(&config);
 			return -1;
 		}
 	}
@@ -1056,23 +1097,11 @@ static int editor_load_config(Editor* editor)
 /// is @b file_create_tokens
 void editor_create_syntax(Editor* editor)
 {
-	assert(
-		editor_get_actual_file(editor)->type !=
-		EDITOR_FILE_PROTOTYPE);
+	EditorFile* ef = editor_get_actual_file(editor);
+	assert(ef->type != EDITOR_FILE_PROTOTYPE);
+	editor_file_create_tokens(ef);
 
-	if (!editor_get_actual_file(editor)->lexer ||
-		editor_get_actual_file(editor)->tokenized)
-	{
-		return;
-	}
-
-	file_create_tokens(
-		&editor_get_actual_file(editor)->file,
-		editor_get_actual_file(editor)->lexer);
-
-	editor_get_actual_file(editor)->tokenized = 1;
-
-	if (editor->debug_mode) {
+	if (editor->debug_mode && ef->tokenized) {
 		log_write(&editor->log, "editor_create_syntax: SUCCESS");
 	}
 }
@@ -1082,30 +1111,21 @@ void editor_create_syntax(Editor* editor)
 /// the syntax is @b file_recalculate_tokens
 void editor_update_syntax(Editor* editor)
 {
-	assert(
-		editor_get_actual_file(editor)->type !=
-		EDITOR_FILE_PROTOTYPE);
+	EditorFile* ef = editor_get_actual_file(editor);
+	assert(ef->type != EDITOR_FILE_PROTOTYPE);
 
-	if (!editor_get_actual_file(editor)->lexer ||
-		!editor_get_actual_file(editor)->tokenized)
-	{
+	if (!ef->lexer || !ef->tokenized) {
 		return;
 	}
 
-	int has_dirty =
-		editor_get_actual_file(editor)->file.has_dirty_line;
+	int has_dirty = ef->file.has_dirty_line;
 
 	if (has_dirty && editor->debug_mode) {
 		log_write(
 			&editor->log, "\neditor_update_syntax: STATES BEFORE:\n");
 
-		for (size_t i = 0; i <
-			 file_num_lines(&editor_get_actual_file(editor)->file);
-			 i++)
-		{
-			const Line* line = file_get_line(
-				&editor_get_actual_file(editor)->file, i);
-
+		for (size_t i = 0; i < file_num_lines(&ef->file); i++) {
+			const Line* line = file_get_line(&ef->file, i);
 			log_write(
 				&editor->log,
 				"line %zu: in = %s, out = %s, dirty = %d",
@@ -1119,24 +1139,14 @@ void editor_update_syntax(Editor* editor)
 	}
 
 	ssize_t start = -1, end = -1;
-
-	file_recalculate_tokens(
-		&editor_get_actual_file(editor)->file,
-		editor_get_actual_file(editor)->lexer,
-		&start,
-		&end);
+	editor_file_recalculate_tokens(ef, &start, &end);
 
 	if (has_dirty && editor->debug_mode) {
 		log_write(
 			&editor->log, "\neditor_update_syntax: STATES AFTER:\n");
 
-		for (size_t i = 0; i <
-			 file_num_lines(&editor_get_actual_file(editor)->file);
-			 i++)
-		{
-			const Line* line = file_get_line(
-				&editor_get_actual_file(editor)->file, i);
-
+		for (size_t i = 0; i < file_num_lines(&ef->file); i++) {
+			const Line* line = file_get_line(&ef->file, i);
 			log_write(
 				&editor->log,
 				"line %zu: in = %s, out = %s, dirty = %d",
@@ -1153,7 +1163,6 @@ void editor_update_syntax(Editor* editor)
 			"started at %zd, stopped at %zd",
 			(start < 0) ? start : start + 1,
 			(end < 0) ? end : end + 1);
-
 		log_write(&editor->log, "");
 	}
 }
@@ -1403,4 +1412,19 @@ ssize_t editor_has_language(const Editor* editor, const char* name)
 	}
 
 	return -1;
+}
+
+
+void editor_close_window(Editor* editor)
+{
+	if (!editor) {
+		return;
+	}
+
+	if (editor->has_window) {
+		window_close(&editor->window);
+		editor->has_window = 0;
+	}
+
+	lua_plugin_window_cleanup(editor);
 }

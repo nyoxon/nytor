@@ -102,7 +102,7 @@ int main(int argc, char* argv[])
 
 	/// --- MAIN LOOOOOOOP ---
 	int running = 1;
-	int need_render = 1;
+	RenderNeed need_render = RENDER_EDITOR;
 
 	while (running) {
 		/*
@@ -129,13 +129,13 @@ int main(int argc, char* argv[])
 			editor_update_size(&editor);
 
 			terminal_resized = 0;
-			need_render = 1;
+			need_render = RENDER_EDITOR;
 		}
 
 		if (editor.suspend) {
 			editor_suspend(&editor);
 
-			need_render = 1; // maybe unnecessary
+			need_render = RENDER_EDITOR; // maybe unnecessary
 		}
 
 
@@ -144,16 +144,28 @@ int main(int argc, char* argv[])
 			editor_file_changed(editor_get_actual_file(&editor)))
 		{
 			editor_handle_file_change(&editor);
-			need_render = 1;
+			need_render = RENDER_EDITOR;
 		}
 
 
 		/// --- RENDER ---
-		if (need_render) {
+		if (need_render == RENDER_EDITOR) {
 			editor_update_syntax(&editor);
 			editor_render(&editor);
-
-			need_render = 0;
+			need_render = RENDER_NONE;
+		}
+		else if (need_render == RENDER_PROMPT) {
+			if (editor.status_bar.active) {
+				prompt_draw(
+					&editor.status_bar,
+					&editor.config.ui.status_bar,
+					&editor.tsize);
+			}
+			else {
+				editor_update_syntax(&editor);
+				editor_render(&editor);
+			}
+			need_render = RENDER_NONE;
 		}
 
 
@@ -166,8 +178,12 @@ int main(int argc, char* argv[])
 			}
 
 			struct event event = parser_read_key();
-			running = editor_handle_input(&editor, event);
-			need_render = 1;
+			RenderNeed input_need = RENDER_EDITOR;
+			running =
+				editor_handle_input(&editor, event, &input_need);
+			if (input_need > need_render) {
+				need_render = input_need;
+			}
 			continue;
 		}
 
@@ -207,8 +223,12 @@ int main(int argc, char* argv[])
 			if (fds[0].revents & POLLIN) {
 				struct event event = parser_read_key();
 
-				running = editor_handle_input(&editor, event);
-				need_render = 1;
+				RenderNeed input_need = RENDER_EDITOR;
+				running =
+					editor_handle_input(&editor, event, &input_need);
+				if (input_need > need_render) {
+					need_render = input_need;
+				}
 			}
 
 			if (fds[1].revents & POLLIN) {

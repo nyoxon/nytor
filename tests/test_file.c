@@ -737,6 +737,41 @@ static int test_file_comment_operations(void)
 		EIE_NOT_FATAL_ERROR);
 	CHECK(line_equals(&file, 0, "    alpha"));
 
+	// Mixed tabs/spaces: visual indent is used to pick the insertion point,
+	// but insertion respects tab boundaries (indent both space and tab).
+	file_free(&file);
+	file_init(&file);
+	file.use_spaces = 1;
+	file.tab_size = 4;
+	line = line_new();
+	u32string_appendu8(&line.text, "    alpha");
+	file_push(&file, &line);
+	line = line_new();
+	u32string_appendu8(&line.text, "\t\tbeta");
+	file_push(&file, &line);
+	line = line_new();
+	u32string_appendu8(&line.text, "\t    gamma");
+	file_push(&file, &line);
+
+	sel = (Selection){0};
+	selection_start(&sel, (Position){0, 0});
+	selection_update(&sel, (Position){0, 2});
+	CHECK(
+		file_comment_selection(
+			&file, &sel, comment_fmt, 0, &move_cursor) == EIE_OK);
+	CHECK(move_cursor == 3);
+	CHECK(line_equals(&file, 0, "    // alpha"));
+	CHECK(line_equals(&file, 1, "\t// \tbeta"));
+	CHECK(line_equals(&file, 2, "\t//     gamma"));
+
+	CHECK(
+		file_comment_selection(
+			&file, &sel, comment_fmt, 0, &move_cursor) == EIE_OK);
+	CHECK(move_cursor == -3);
+	CHECK(line_equals(&file, 0, "    alpha"));
+	CHECK(line_equals(&file, 1, "\t\tbeta"));
+	CHECK(line_equals(&file, 2, "\t    gamma"));
+
 	CHECK(
 		file_comment_selection(NULL, &sel, comment_fmt, 0, NULL) ==
 		EIE_FATAL_ERROR);
@@ -1190,7 +1225,6 @@ int test_file_io(void)
 		"\t\xce\xb2"
 		"eta"));
 
-
 	CHECK(position_equal(&sel.end, &(Position){1, 1}));
 
 
@@ -1240,7 +1274,6 @@ int test_file_io(void)
 		"alpha\n"
 		"\xce\xb2"
 		"eta"));
-
 
 	CHECK(position_equal(&sel.end, &(Position){0, 1}));
 

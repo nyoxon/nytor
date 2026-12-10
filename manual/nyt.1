@@ -85,6 +85,10 @@ first line. A positive line number goes to that line; \fB0\fP or a number
 greater than the file size goes to the last line. A pattern goes to the file
 whose name matches the pattern.
 
+HOME is equivalent to Ctrl\-G + ENTER.
+
+END is equivalent to Ctrl\-G + 0 + ENTER.
+
 .TP 36
 .B Ctrl\-Space
 Start or end a selection. Use the arrow keys to expand it. Commands that move
@@ -151,11 +155,11 @@ Scroll up.
 Scroll down.
 
 .TP 36
-.B Alt\-ARROW_UP
+.B Alt\-ARROW_UP, PAGEDOWN
 Scroll up by one terminal screen.
 
 .TP 36
-.B Alt\-ARROW_DOWN
+.B Alt\-ARROW_DOWN, PAGEDOWN
 Scroll down by one terminal screen.
 
 .TP 36
@@ -163,7 +167,7 @@ Scroll down by one terminal screen.
 Delete from the cursor to the left.
 
 .TP 36
-.B Alt\-U
+.B Alt\-U, DELETE
 Delete from the cursor to the right.
 
 .TP 36
@@ -303,7 +307,397 @@ BLOCK (cmd)
 .SH FILES
 .TP
 .I ~/.config/nytor/
+
+.TP
+.I \fB${NYTOR_DATADIR}\fp/nytor
+
+.TP
+.I /usr/share/nytor
+
 User configuration directory.
+
+The \fB${NYTOR_DATADIR}\fP is the same one used to compile and install the
+program manually. Its default value is /usr/local/share/
+
+.SH LUA SCRIPTS
+.PP
+Lua plugins can be executed from the command prompt with \fBlua <name> [args...]\fP.
+The editor searches for \fB<name>.lua\fP in \fB~/.config/nytor/plugins\fP, then
+\fB${NYTOR_DATADIR}/plugins\fP, then \fB/usr/share/nytor/plugins\fP.
+.PP
+Lua scripts can also be bound to keys in \fBconfig.ny\fP:
+.PP
+.nf
+[scripts]
+trimend = "alt+t"
+sort = "ctrl+alt+s"
+.fi
+.PP
+The key is the Lua plugin name (same lookup as \fB:lua\fP). The value uses the
+same keybind syntax as \fB[keybinds]\fP. Script keybinds run synchronously; on
+error the message is shown in the status bar. Conflicts with action keybinds or
+other script keybinds are rejected during config validation.
+.PP
+v1 limitation: script keybinds do not pass arguments.
+
+.SH LUA API
+.PP
+Scripts receive command arguments in the global \fBarg\fP table. The editor
+exposes functions through the global \fBnyt\fP table. Unless noted, indexes are
+1-based and invalid arguments return \fB-1\fP, \fBfalse\fP, or an empty string.
+.PP
+.SS Editor and prompt
+.TP
+.B nyt.prompt() -> string
+Return current prompt buffer text.
+.TP
+.B nyt.set_prompt(text: string , invert_color: bool) -> integer
+Show text in the status bar (info prompt).
+.TP
+.B nyt.terminal_size() -> cols, rows
+Return terminal size.
+.TP
+.B nyt.open_terminal() -> integer
+Open a PTY terminal.
+.TP
+.B nyt.suspend()
+Suspend the editor process.
+.TP
+.B nyt.update_size()
+Refresh terminal size state.
+
+.SS Cursor and movement
+.TP
+.B nyt.cursor() -> x, y
+Return cursor position (1-based).
+.TP
+.B nyt.set_cursor(x, y)
+Move cursor to 1-based position.
+.TP
+.B nyt.cursor_update()
+Refresh cursor/scroll state.
+.TP
+.B nyt.move_cursor(direction) -> integer
+Move cursor: \fBright\fP, \fBleft\fP, \fBup\fP, \fBdown\fP, \fBline_start\fP, \fBline_end\fP.
+.TP
+.B nyt.scroll(direction) -> integer
+Scroll: \fBup\fP, \fBdown\fP, \fBleft\fP, \fBright\fP, \fBpage_up\fP, \fBpage_down\fP.
+
+.SS Files
+.TP
+.B nyt.file_count() -> integer
+Number of open files.
+.TP
+.B nyt.actual_file_index() -> integer
+Current file index (1-based).
+.TP
+.B nyt.change_file(index) -> integer
+Switch to file index.
+
+Integer negative means failure.
+.TP
+.B nyt.next_file() / nyt.prev_file() -> integer
+Switch to next/previous file.
+
+Integer negative means failure.
+.TP
+.B nyt.new_file(internal) -> integer
+Create a new, empty and untitled file (internal when true).
+
+Integer negative means failure.
+.TP
+.B nyt.internal_file(name, content) -> integer
+Create an internal file.
+
+Content must be a string with \\n defining the lines.
+
+Integer negative means failure.
+.TP
+.B nyt.open_file(filename, readonly) -> integer
+Open a file. The editor can handle files that do not
+exist on disk, but open should be used to open files
+you know exist on disk.
+
+Integer negative means failure.
+.TP
+.B nyt.close_file(index, forced) -> integer
+Close file index.
+
+Integer negative means failure.
+.TP
+.B nyt.close_actual_file() -> integer
+Close current file.
+
+Integer negative means failure.
+.TP
+.B nyt.save_file(index) -> integer
+Save file (defaults to current file when index is invalid/missing as implemented).
+
+Integer negative means failure.
+.TP
+.B nyt.filename(index) -> integer, string
+Filename, or prototype path.
+
+Integer negative means failure.
+.TP
+.B nyt.relative(index) -> integer, string
+Pathname relative to editor cwd, or prototype path.
+
+Integer negative means failure.
+.TP
+.B nyt.absolute(index) -> integer, string
+Absolute pathname.
+
+Integer negative means failure.
+.TP
+.B nyt.actual_filename() -> string
+Filename of the actual file.
+.TP
+.B nyt.actual_relative() -> string
+Pathname relative to editor cwd of the actual file.
+.TP
+.B nyt.actual_absolute() -> string
+Absolute pathname of the actual file.
+.TP
+.B nyt.getcwd() -> integer, string
+Editor cwd.
+
+Integer negative means failure.
+.TP
+.B nyt.is_empty(index) -> integer, bool
+Integer negative means failure.
+.TP
+.B nyt.is_actual_empty() -> bool
+.TP
+.B nyt.is_loaded(index) -> integer, bool
+Integer negative means failure.
+
+is_loaded(actual) is always true.
+.TP
+.B nyt.is_prototype(index) -> integer, bool
+Prototype files are lazy-loaded command-line files; many content operations are unavailable.
+
+Integer negative means failure.
+
+is_prototype(actual) is always false.
+.TP
+.B nyt.is_internal(index) -> integer, bool
+Integer negative means failure.
+.TP
+.B nyt.is_actual_internal() -> bool
+.TP
+.B nyt.is_new(index) -> integer, bool
+Integer negative means failure.
+.TP
+.B nyt.is_actual_new() -> bool
+.TP
+.B nyt.is_readonly(index) -> integer, bool
+Integer negative means failure.
+.TP
+.B nyt.is_actual_readonly() -> bool
+.TP
+.B nyt.is_ext_modified(index) -> integer, bool
+Integer negative means failure.
+.TP
+.B nyt.is_actual_ext_modified() -> bool
+.TP
+.B nyt.is_ext_deleted(index) -> integer, bool
+Integer negative means failure.
+.TP
+.B nyt.is_actual_ext_deleted() -> bool
+.TP
+.B nyt.is_ext_movedfrom(index) -> integer, bool
+Integer negative means failure.
+.TP
+.B nyt.is_actual_ext_movedfrom() -> bool
+.TP
+.B nyt.is_ext_attrib_changed(index) -> integer, bool
+Integer negative means failure.
+.TP
+.B nyt.is_actual_ext_attrib_changed() -> bool
+.TP
+.B nyt.is_dirty(index) -> integer, bool
+Integer negative means failure.
+.TP
+.B nyt.is_actual_dirty() -> bool
+.TP
+.B nyt.set_dirty(index) -> integer
+Mark file dirty.
+
+Integer negative means failure.
+.TP
+.B nyt.set_actual_dirty() -> integer
+Integer negative means failure.
+.TP
+.B nyt.set_readonly(index) -> integer
+Integer negative means failure.
+.TP
+.B nyt.set_actual_readonly()
+.TP
+.B nyt.set_writeable(index) -> integer
+Integer negative means failure.
+.TP
+.B nyt.set_actual_writeable() -> integer
+Integer negative means failure.
+.TP
+.B nyt.set_name(index, name) -> integer
+Rename file; refreshes prompt on success.
+
+Integer negative means failure.
+.TP
+.B nyt.set_actual_name(name) -> integer
+Rename actual file.
+.TP
+.B nyt.tab_size(index) -> integer
+Integer negative means failure.
+.TP
+.B nyt.actual_tab_size() -> integer
+.TP
+.B nyt.use_spaces(index) -> integer
+Integer negative means failure.
+.TP
+.B nyt.actual_use_spaces() -> integer
+.TP
+.B nyt.set_tab_size(index, tab_size) -> integer
+Integer negative means failure.
+.TP
+.B nyt.set_actual_tab_size(tab_size) -> integer
+Integer negative means failure.
+.TP
+.B nyt.toggle_use_spaces(index) -> integer
+Toggle file use-spaces setting.
+
+Integer negative means failure.
+.TP
+.B nyt.toggle_actual_use_spaces()
+.TP
+.B nyt.has_lexer(index) -> integer, bool
+Integer negative means failure.
+.TP
+.B nyt.actual_has_lexer() -> bool
+.TP
+.B nyt.file_has_language(index) -> integer, bool
+Integer negative means failure.
+.TP
+.B nyt.actual_has_language() -> bool
+.TP
+.B nyt.editor_has_language(language) -> bool
+.TP
+.B nyt.get_rules(language) -> integer, table
+Integer negative means failure.
+
+The returned table has the fields auto_indent, comment_fmt and pairs.
+A pair is a table with fields open, close, auto_indent and auto_complete.
+.TP
+.B nyt.set_language(index, language) -> integer
+Integer negative means failure.
+.TP
+.B nyt.set_actual_language(language) -> integer
+Integer negative means failure.
+.TP
+.B nyt.language(index) -> integer, string
+Integer negative means failure.
+.TP
+.B nyt.actual_language() -> integer, string
+Integer negative means failure.
+
+.SS Text and lines
+.TP
+.B nyt.line_count(index) -> integer
+Number of lines, or \fB-1\fP for invalid/prototype file.
+.TP
+.B nyt.line(index) -> integer, string
+Line text (1-based). Empty string on invalid index.
+.TP
+.B nyt.line_length(index) -> integer
+Line length in code points.
+.TP
+.B nyt.insert(text) -> integer
+Insert text at cursor.
+.TP
+.B nyt.insert_newline(ignore_auto_indent) -> integer
+.TP
+.B nyt.delete() -> integer
+Delete char or selection.
+.TP
+.B nyt.delete_left() / nyt.delete_right()
+Delete from cursor to line start/end.
+.TP
+.B nyt.indent() / nyt.unindent() -> integer
+Indent/unindent line or selection.
+.TP
+.B nyt.comment() -> integer
+Comment/uncomment line or selection.
+.TP
+.B nyt.move_line_up() / nyt.move_line_down() -> integer
+.TP
+.B nyt.undo() / nyt.redo()
+.TP
+.B nyt.find(pattern) -> bool
+Find next match from cursor and select it.
+.TP
+.B nyt.replace(old, new[, in_selection]) -> integer
+Replace pattern in file or selection.
+.TP
+.B nyt.is_word_char(codepoint) -> bool
+.TP
+.B nyt.get_indent(line) -> integer
+Return indentation level.
+.TP
+.B nyt.set_indent(indent, line) -> integer
+Set indentation level for line.
+.TP
+.B nyt.set_line_dirty(line) -> integer
+Mark current file and line dirty (1-based).
+.TP
+.B nyt.set_all_lines_dirty(index) -> integer
+Mark all lines dirty (used for syntax refresh).
+.TP
+.B nyt.gutter_width() -> integer
+
+.SS Selection and clipboard
+.TP
+.B nyt.start_selection()
+.TP
+.B nyt.clear_selection()
+.TP
+.B nyt.complete_selection()
+.TP
+.B nyt.select_range(start_x, start_y, end_x, end_y) -> integer
+1-based coordinates.
+.TP
+.B nyt.select_line()
+.TP
+.B nyt.select_all()
+.TP
+.B nyt.select_word()
+.TP
+.B nyt.has_selection() -> bool
+.TP
+.B nyt.get_selection() -> string
+.TP
+.B nyt.get_selection_limits() -> start_x, start_y, end_x, end_y | -1
+1-based coordinates; returns \fB-1\fP when no selection is active.
+.TP
+.B nyt.copy() -> integer
+.TP
+.B nyt.paste() -> integer
+
+.SS Windows
+.TP
+.B nyt.window(position, content, callback) -> integer
+Create an interactive window. Returns \fB1\fP on success, \fB0\fP on failure.
+\fBposition\fP must be \fB"center"\fP/\fB"centralized"\fP or \fBnil\fP (other
+positions are not supported yet). \fBcontent\fP is a newline-separated string or
+an array table of strings. \fBcallback(index, line)\fP is optional and runs when
+the user selects a line (Enter/Space/Tab/click): \fBindex\fP is 1-based and
+\fBline\fP is the selected text. Callback return: \fB0\fP keeps window open,
+\fB2\fP quits program, any other value/nil closes window.
+.TP
+.B nyt.has_window() -> bool
+.TP
+.B nyt.close_window()
+Close active window.
 
 .SH CONFIGURATION
 
@@ -316,7 +710,7 @@ a configuration file.
 .br
 There is only one configuration file for the entire editor, namely:
 .br
-"config.ny" which must be present in ~/.config/nytor/
+\"config.ny\" which must be present in ~/.config/nytor/
 .br
 That directory is the directory where themes, plugins and the config file
 .br
@@ -350,6 +744,10 @@ If config.ny exists, it must have exactly this format:
 │[keybinds]      │
 .br
 │*** keybinds ***│
+.br
+|[scripts]       |
+.b
+|*** scripts***  |
 .br
 │[plugins]       │
 .br
@@ -435,7 +833,7 @@ The format of a keybind is:
 action = "keybind", where keybind = "mod1 + mod2 + ... + key/arrow"
 or action = "none" to permanently unbind an action.
 .TP 28
-key must be an ascii character with the exception of escapes
+key must be an ascii character or INSERT/DELETE/HOME/END/PAGEUP/PAGEDOWN with the exception of escapes
 .TP 28
 arrow must be an arrow direction (right/left/up/down)
 .TP 28
@@ -528,6 +926,20 @@ scroll_terminal_up
 scroll_terminal_down
 .TP 28
 Example: scroll_up = "ctrl+t"
+
+.SS SCRIPTS
+
+It is possible to associate Lua scripts with keybinds.
+
+The expected format for a line in [scripts] section is:
+
+script_name = keybind
+
+The keybind must follow the commom rules of keybinds. The same
+security checks regarding keybinds apply here.
+
+The script_name must be the filename of the script without the .lua extension.
+The script itself must be stored in CONFIG/plugins/
 
 .SS PLUGINS
 For now, there are only language plugins.

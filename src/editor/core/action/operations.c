@@ -62,7 +62,7 @@ void editor_operation_insert(Editor* editor, const Operation* op)
 
 	editor_cursor_move(editor, op->cursor_insert);
 
-	operation_select(editor, op->cursor_remove, op->cursor_insert);
+	operation_select(editor, op->insert.start, op->insert.end);
 
 	if (editor->debug_mode) {
 		log_write(

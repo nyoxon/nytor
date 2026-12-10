@@ -1,0 +1,13 @@
+local ok, rules = nyt.get_rules("c")
+
+if ok ~= 0 then
+	nyt.set_prompt("error getting rules")
+
+	return
+end
+
+ok = nyt.set_prompt(tostring(rules.pairs[1].open))
+
+if ok ~= 0 then
+	nyt.set_prompt("error showing")
+end

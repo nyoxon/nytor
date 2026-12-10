@@ -1,29 +1,11 @@
 #include <stdio.h>
 #include <string.h>
-#include <unistd.h>
 
 #include "window/render.h"
 #include "util/unicode.h"
 
-static void move_terminal_cursor(size_t x, size_t y);
-
-static void write_spaces(size_t count)
-{
-	// a peculiar way to avoid having to deal with VLAs
-	static const char spaces[] =
-		"                        "
-		"                                        ";
-
-	while (count > 0) {
-		size_t chunk =
-			count < sizeof(spaces) - 1 ? count : sizeof(spaces) - 1;
-
-		write(STDOUT_FILENO, spaces, chunk);
-		count -= chunk;
-	}
-}
-
 static void draw_border_line(
+	TermOutput* out,
 	const Window* w,
 	const struct window_color* color,
 	size_t y,
@@ -39,9 +21,9 @@ static void draw_border_line(
 
 	size_t i = 0;
 
-	move_terminal_cursor(w->pos.x, y);
-	write_color(&color->border);
-	u32_print_cp(left_corner);
+	term_output_move_cursor(out, w->pos.x, y);
+	term_output_write_color(out, &color->border);
+	term_output_u32_cp(out, left_corner);
 
 	while (i < width) {
 		if (indicator_size > 0 && i == start) {
@@ -49,20 +31,20 @@ static void draw_border_line(
 				? indicator_size
 				: width - i;
 
-			write(STDOUT_FILENO, indicator, printed);
+			term_output_write(out, indicator, printed);
 			i += printed;
 		}
-
 		else {
-			u32_print_cp(HORIZONTAL);
+			term_output_u32_cp(out, HORIZONTAL);
 			i++;
 		}
 	}
 
-	u32_print_cp(right_corner);
+	term_output_u32_cp(out, right_corner);
 }
 
 static void draw_window_row(
+	TermOutput* out,
 	const Window* w,
 	const struct window_color* color,
 	size_t screen_y)
@@ -73,16 +55,17 @@ static void draw_window_row(
 	size_t right = left + width;
 	size_t rendered_cells = 0;
 
-	move_terminal_cursor(w->pos.x, w->pos.y + screen_y + 1);
-	write_color(&color->border);
-	u32_print_cp(VERTICAL);
+	term_output_move_cursor(out, w->pos.x, w->pos.y + screen_y + 1);
+	term_output_write_color(out, &color->border);
+	term_output_u32_cp(out, VERTICAL);
 
 	if (row < w->content.size) {
 		const u32string* text = vector_get_const(&w->content, row);
 		size_t text_size = u32string_size(text);
 		size_t text_x = 0;
 
-		write_color(
+		term_output_write_color(
+			out,
 			row == w->cursor.pos.y ? &color->current_line
 								   : &color->text);
 
@@ -98,7 +81,8 @@ static void draw_window_row(
 			if (cl.width == 0) {
 				if (text_x >= left && text_x < right) {
 					for (size_t k = 0; k < cl.len; k++) {
-						u32_print_cp(u32string_char(text, i + k));
+						term_output_u32_cp(
+							out, u32string_char(text, i + k));
 					}
 				}
 				text_x = end;
@@ -126,12 +110,13 @@ static void draw_window_row(
 			if (cl.cp == U'\t' || v.clipped ||
 				!u32_is_printable(cl.cp))
 			{
-				write_spaces(v.visible);
+				term_output_repeat(out, ' ', v.visible);
 				rendered_cells += v.visible;
 			}
 			else {
 				for (size_t k = 0; k < cl.len; k++) {
-					u32_print_cp(u32string_char(text, i + k));
+					term_output_u32_cp(
+						out, u32string_char(text, i + k));
 				}
 				rendered_cells += v.visible;
 			}
@@ -140,18 +125,17 @@ static void draw_window_row(
 			i += cl.len;
 		}
 	}
-
 	else {
-		write_color(&color->text);
+		term_output_write_color(out, &color->text);
 	}
 
 	if (rendered_cells < width) {
-		write_spaces(width - rendered_cells);
+		term_output_repeat(out, ' ', width - rendered_cells);
 	}
 
-	reset_color();
-	write_color(&color->border);
-	u32_print_cp(VERTICAL);
+	term_output_reset_color(out);
+	term_output_write_color(out, &color->border);
+	term_output_u32_cp(out, VERTICAL);
 }
 
 int window_cursor_is_visible(const Window* w)
@@ -170,7 +154,10 @@ int window_cursor_is_visible(const Window* w)
 		x - w->view.col_offset < window_width(w);
 }
 
-void window_draw(const Window* w, const struct window_color* color)
+void window_draw(
+	TermOutput* out,
+	const Window* w,
+	const struct window_color* color)
 {
 	size_t width = window_width(w);
 	size_t height = window_height(w);
@@ -208,13 +195,14 @@ void window_draw(const Window* w, const struct window_color* color)
 		bottom = bottom_indicator;
 	}
 
-	draw_border_line(w, color, w->pos.y, UP_LEFT, UP_RIGHT, top);
+	draw_border_line(out, w, color, w->pos.y, UP_LEFT, UP_RIGHT, top);
 
 	for (size_t y = 0; y < height; y++) {
-		draw_window_row(w, color, y);
+		draw_window_row(out, w, color, y);
 	}
 
 	draw_border_line(
+		out,
 		w,
 		color,
 		w->pos.y + height + 1,
@@ -222,11 +210,11 @@ void window_draw(const Window* w, const struct window_color* color)
 		DOWN_RIGHT,
 		bottom);
 
-	reset_color();
-	window_move_screen_cursor(w);
+	term_output_reset_color(out);
+	window_move_screen_cursor(out, w);
 }
 
-void window_move_screen_cursor(const Window* w)
+void window_move_screen_cursor(TermOutput* out, const Window* w)
 {
 	if (!window_cursor_is_visible(w)) {
 		return;
@@ -234,7 +222,7 @@ void window_move_screen_cursor(const Window* w)
 
 	size_t x = window_cursor_screen_x(w) - w->view.col_offset;
 	size_t y = w->cursor.pos.y - w->view.row_offset;
-	move_terminal_cursor(w->pos.x + 1 + x, w->pos.y + 1 + y);
+	term_output_move_cursor(out, w->pos.x + 1 + x, w->pos.y + 1 + y);
 }
 
 void window_clamp_cursor_to_view(Window* w)
@@ -258,25 +246,8 @@ void window_clamp_cursor_to_view(Window* w)
 	if (cursor_x < left) {
 		w->cursor.pos.x = screen_to_file_x(line, left, w->tab_size);
 	}
-
-	else if (cursor_x - left >= width) {
+	else if (cursor_x >= left + width) {
 		w->cursor.pos.x =
 			screen_to_file_x(line, left + width - 1, w->tab_size);
-	}
-
-	window_sync_cursor(w);
-}
-
-static void move_terminal_cursor(size_t x, size_t y)
-{
-	char buf[32];
-	int len =
-		snprintf(buf, sizeof(buf), "\033[%zu;%zuH", y + 1, x + 1);
-
-	if (len > 0) {
-		write(
-			STDOUT_FILENO,
-			buf,
-			(size_t)len < sizeof(buf) ? (size_t)len : sizeof(buf));
 	}
 }

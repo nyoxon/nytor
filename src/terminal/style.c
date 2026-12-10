@@ -201,19 +201,18 @@ static void append_color(
 	}
 }
 
-void write_color(const struct style* s)
+size_t style_format(char* buf, size_t buf_size, const struct style* s)
 {
-	char buf[64];
 	size_t len = 0;
 	bool first = true;
 
-	len += snprintf(buf + len, sizeof(buf) - len, "\x1b[");
+	len += snprintf(buf + len, buf_size - len, "\x1b[");
 
 #define APPEND(code)                                                 \
 	do {                                                             \
 		if (!first)                                                  \
-			len += snprintf(buf + len, sizeof(buf) - len, ";");      \
-		len += snprintf(buf + len, sizeof(buf) - len, "%d", (code)); \
+			len += snprintf(buf + len, buf_size - len, ";");         \
+		len += snprintf(buf + len, buf_size - len, "%d", (code));    \
 		first = false;                                               \
 	} while (0)
 
@@ -237,13 +236,19 @@ void write_color(const struct style* s)
 		APPEND(7);
 	}
 
-	append_color(buf, sizeof(buf), &len, &first, &s->fg, false);
-	append_color(buf, sizeof(buf), &len, &first, &s->bg, true);
+	append_color(buf, buf_size, &len, &first, &s->fg, false);
+	append_color(buf, buf_size, &len, &first, &s->bg, true);
 
-	len += snprintf(buf + len, sizeof(buf) - len, "m");
+	len += snprintf(buf + len, buf_size - len, "m");
 
 #undef APPEND
+	return len;
+}
 
+void write_color(const struct style* s)
+{
+	char buf[64];
+	size_t len = style_format(buf, sizeof(buf), s);
 	write(STDOUT_FILENO, buf, len);
 }
 

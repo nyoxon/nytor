@@ -226,10 +226,9 @@ static int find_for_open_delimiter(
 		}
 
 		const Vector* tokens = NULL;
-
 		if (has_lexer) {
-			tokens = file_get_line_tokens(
-				&editor_get_actual_file(editor)->file, y);
+			tokens = editor_file_get_line_tokens(
+				editor_get_actual_file(editor), y);
 		}
 
 		size_t x = (y == start.y)
@@ -286,10 +285,9 @@ static int find_for_close_delimiter(
 
 	for (size_t y = start.y; y < lines; y++) {
 		const Vector* tokens = NULL;
-
 		if (has_lexer) {
-			tokens = file_get_line_tokens(
-				&editor_get_actual_file(editor)->file, y);
+			tokens = editor_file_get_line_tokens(
+				editor_get_actual_file(editor), y);
 		}
 
 		const u32string* line = file_get_line_text_const(
@@ -361,10 +359,9 @@ static int find_actual_block(
 
 	for (size_t y = start.y + 1; y-- > 0;) {
 		const Vector* tokens = NULL;
-
 		if (has_lexer) {
-			tokens = file_get_line_tokens(
-				&editor_get_actual_file(editor)->file, y);
+			tokens = editor_file_get_line_tokens(
+				editor_get_actual_file(editor), y);
 		}
 
 		const u32string* line = file_get_line_text_const(

@@ -3,9 +3,9 @@ if not nyt.has_selection() then
 end
 
 local _, ay, _, by = nyt.get_selection_limits()
-local by_length = nyt.line_length(by)
+local by_length = nyt.line_size(by)
 
-nyt.clear_selection()
+nyt.selection_clear()
 nyt.select_range(1, ay, by_length + 1, by)
 
 local content = nyt.get_selection()

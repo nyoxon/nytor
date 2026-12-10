@@ -42,7 +42,7 @@ void editor_selection_clear(Editor* editor)
 }
 
 
-void editor_selection_complete(Editor* editor)
+void editor_selection_complete(Editor* editor, int select_next)
 {
 	if (!editor->sel.active) {
 		return;
@@ -60,8 +60,7 @@ void editor_selection_complete(Editor* editor)
 		file_num_lines(&editor_get_actual_file(editor)->file);
 	int select_after = (lines > 1 && b.y < lines - 1);
 
-	select_after =
-		select_after && editor->config.select_line_selects_next;
+	select_after = select_after && select_next;
 
 	if (selection_start_before_end(&editor->sel)) {
 		editor->sel.start.x = 0;
@@ -86,15 +85,8 @@ void editor_selection_complete(Editor* editor)
 
 /// @details
 ///
-/// There is a config::select_line_selects_next that
-/// indicates whether must include the beginning
-/// of the next line. This exists so that the
-/// user can delete the entire row at once when
-/// it is selected, that is, the content and the
-/// line itself will be deleted.
-///
 /// Moves the cursor to the end of the selection
-void editor_select_line(Editor* editor)
+void editor_select_line(Editor* editor, int select_next)
 {
 	if (editor->sel.active) {
 		editor_selection_clear(editor);
@@ -109,7 +101,7 @@ void editor_select_line(Editor* editor)
 			&editor_get_actual_file(editor)->file,
 			y,
 			&editor->sel,
-			editor->config.select_line_selects_next);
+			select_next);
 
 		if (ret < 0) {
 			return;

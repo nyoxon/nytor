@@ -84,7 +84,7 @@ int test_editor_misc(void) {
 	CHECK(config_load(&config) == 0);
 	CHECK(config.tab_size == 8 && config.use_spaces == 1);
 	CHECK(config.line_numbers == 0);
-	vector_free(&config.language_plugins);
+	config_free(&config);
 	if (saved_home) {
 		CHECK(setenv("HOME", saved_home, 1) == 0);
 		free(saved_home);
@@ -118,6 +118,51 @@ int test_editor_misc(void) {
 	prompt_handle_normal_input(&prompt, (struct normal_key){127, 0},
 		prompt_config.keybinds);
 	CHECK(u32string_equalu8(&prompt.buf, "cat"));
+
+	/* prompt horizontal scroll/cursor: typing past visible width keeps cursor
+	 * within the visible window (regression for prompt render/scroll bugs). */
+	{
+		Prompt p = prompt_new((TerminalSize){.rows = 2, .cols = 6});
+		prompt_init(&p, ">", PT_INTERACTIVE);
+		p.tsize = (TerminalSize){.rows = 2, .cols = 6};
+		const char* text = "abcdef";
+		for (const char* c = text; *c; c++) {
+			prompt_handle_normal_input(
+				&p, (struct normal_key){(uint32_t)(unsigned char)*c, 0},
+				prompt_config.keybinds);
+		}
+		CHECK(p.cursor.pos.x == 6);
+		CHECK(u32string_equalu8(&p.buf, "abcdef"));
+		/* cursor screen x = label(1) + 6 = 7; with cols=6 offset must advance */
+		CHECK(p.view.col_offset > 0);
+		CHECK(p.view.col_offset <= p.cursor.pos.x + 1);
+
+		prompt_handle_normal_input(
+			&p, (struct normal_key){ARROW_LEFT, 0}, prompt_config.keybinds);
+		prompt_handle_normal_input(
+			&p, (struct normal_key){ARROW_LEFT, 0}, prompt_config.keybinds);
+		CHECK(p.cursor.pos.x == 4);
+
+		prompt_handle_normal_input(
+			&p,
+			(struct normal_key){'Z', 0},
+			prompt_config.keybinds);
+		CHECK(p.cursor.pos.x == 5);
+		CHECK(u32string_equalu8(&p.buf, "abcdZef"));
+
+		/* move to beginning should reset/bring offset to cursor */
+		prompt_handle_normal_input(
+			&p, prompt_config.keybinds[ACTION_MOVE_START_LINE],
+			prompt_config.keybinds);
+		CHECK(p.cursor.pos.x == 0);
+		CHECK(p.view.col_offset == 0);
+
+		prompt_update_size(&p, (TerminalSize){.rows = 2, .cols = 20});
+		CHECK(p.tsize.cols == 20);
+
+		u32string_free(&p.label);
+		u32string_free(&p.buf);
+	}
 	CHECK(prompt_has_label(&prompt, PROMPT_FIND));
 	u32string_free(&prompt.label);
 	u32string_free(&prompt.buf);

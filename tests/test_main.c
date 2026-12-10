@@ -13,6 +13,11 @@ int main(void) {
 
 	fprintf(stdout, "PASS strict UTF-8 decoding\n");
 
+	if (test_u32string_extra() != 0) {
+		return 1;
+	}
+	fprintf(stdout, "PASS u32string utilities\n");
+
 	if (test_file_io() != 0) {
 		return 1;
 	}
@@ -52,6 +57,9 @@ int main(void) {
 
 	if (test_autocomplete() != 0) return 1;
 	fprintf(stdout, "PASS command, path, and word autocomplete\n");
+
+	if (test_lua_api() != 0) return 1;
+	fprintf(stdout, "PASS Lua plugin API\n");
 
 	if (test_editor_interaction() != 0) return 1;
 	fprintf(stdout, "PASS keyboard editing, undo/redo, and mouse selection\n");

@@ -48,7 +48,8 @@ int editor_handle_mouse_input(
 			(size_t)mouse.y <= editor->tsize.rows)
 		{
 			if (!editor->selecting) {
-				editor_select_line(editor);
+				editor_select_line(
+					editor, editor->config.select_line_selects_next);
 			}
 
 			else {

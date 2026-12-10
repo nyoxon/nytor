@@ -71,7 +71,7 @@ void prompt_init_u32string(
 
 void prompt_deactivate(Prompt* pt, size_t vtsize);
 
-void prompt_drawn(
+void prompt_draw(
 	Prompt* pt, const struct style* style, const TerminalSize* tsize);
 
 int prompt_has_label(const Prompt* pt, const char* label);

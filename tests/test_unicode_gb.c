@@ -1,9 +1,13 @@
+/* Generated from unicode17/GraphemeBreakTest.txt by
+ * scripts/gen_unicode_gb_test.py. Do not hand-edit. */
+
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
-#include "util/unicode.h"
-#include "util/types/u32string.h"
+
 #include "test.h"
+#include "util/types/u32string.h"
+#include "util/unicode.h"
 
 static void run_case(
 	size_t case_no,

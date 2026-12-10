@@ -20,7 +20,10 @@ static int capture_window(Window* window, char* output, size_t capacity) {
 		return -1;
 	}
 	struct window_color color = {0};
-	window_draw(window, &color);
+	TermOutput out;
+	term_output_init(&out);
+	window_draw(&out, window, &color);
+	term_output_flush(&out);
 	fflush(stdout);
 	int restored = dup2(saved_stdout, STDOUT_FILENO);
 	close(saved_stdout);

@@ -409,6 +409,7 @@ void editor_file_set_lang_plugin(
 
 			ef->lexer = data->lexer;
 			ef->language = data->language;
+			ef->tokenized = 0;
 
 			file_set_has_dirty_line(&ef->file);
 			file_set_all_lines_dirty(&ef->file);
@@ -425,6 +426,7 @@ void editor_file_set_lang_plugin(
 
 			ef->lexer = data->lexer;
 			ef->language = data->language;
+			ef->tokenized = 0;
 
 			file_set_has_dirty_line(&ef->file);
 			file_set_all_lines_dirty(&ef->file);
@@ -454,6 +456,7 @@ int editor_file_change_lang(
 			{
 				ef->language = data->language;
 				ef->lexer = data->lexer;
+				ef->tokenized = 0;
 
 				file_set_has_dirty_line(&ef->file);
 				file_set_all_lines_dirty(&ef->file);
@@ -838,6 +841,7 @@ int editor_file_sync(EditorFile* ef, Result* result)
 
 	if (ef->lexer) {
 		file_create_tokens(&ef->file, ef->lexer);
+		ef->tokenized = 1;
 	}
 
 	ef->externally_modified = 0;
@@ -923,4 +927,44 @@ end:
 	}
 
 	return 0;
+}
+
+
+void editor_file_create_tokens(EditorFile* ef)
+{
+	if (!ef || ef->type == EDITOR_FILE_PROTOTYPE || !ef->lexer ||
+		ef->tokenized)
+	{
+		return;
+	}
+	file_create_tokens(&ef->file, ef->lexer);
+	ef->tokenized = 1;
+}
+
+void editor_file_recalculate_tokens(
+	EditorFile* ef, ssize_t* start, ssize_t* end)
+{
+	if (!ef || ef->type == EDITOR_FILE_PROTOTYPE || !ef->lexer ||
+		!ef->tokenized)
+	{
+		return;
+	}
+	file_recalculate_tokens(&ef->file, ef->lexer, start, end);
+}
+
+void editor_file_destroy_tokens(EditorFile* ef)
+{
+	if (!ef || ef->type == EDITOR_FILE_PROTOTYPE) {
+		return;
+	}
+	file_destroy_tokens(&ef->file);
+	ef->tokenized = 0;
+}
+
+Vector* editor_file_get_line_tokens(EditorFile* ef, size_t y)
+{
+	if (!ef || ef->type == EDITOR_FILE_PROTOTYPE) {
+		return NULL;
+	}
+	return file_get_line_tokens(&ef->file, y);
 }

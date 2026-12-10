@@ -154,6 +154,17 @@ unicode-data:
 			'warning: clang-format not found; generated header left unformatted' >&2; \
 	fi
 
+# Regenerate the checked-in UAX #29 grapheme conformance test from
+# unicode17/GraphemeBreakTest.txt. Keep it in sync with unicode-data.
+unicode-test-data:
+	$(PYTHON) scripts/gen_unicode_gb_test.py
+	@if command -v clang-format >/dev/null 2>&1; then \
+		clang-format -i tests/test_unicode_gb.c; \
+	else \
+		printf '%s\n' \
+			'warning: clang-format not found; generated test left unformatted' >&2; \
+	fi
+
 # Static analysis. Each compiler pass cleans first so objects built with
 # another compiler or another set of flags are not reused.
 analyze:

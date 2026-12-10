@@ -111,10 +111,7 @@
 /// TODO: discuss whether File should know about the existence of
 /// tokens.
 ///
-/// TODO: review how File::tab_size is used. I know of a point
-/// that deserves attention: the fact that indentation context
-/// functions do not considers spaces at the beginning of the
-/// line as indentation if File::use_spaces is 0 and vice-versa.
+/// File::use_spaces controls which character is inserted by Tab.
 ///
 typedef struct {
 	char* filename; // display name; must be freed
@@ -193,8 +190,7 @@ typedef struct {
 
 /// @var File::use_spaces
 ///
-/// Indicates whether the file is using \t or spaces as
-/// indentation
+/// Indicates whether Tab inserts spaces instead of a tab.
 
 /// Owned, prepared path fields for a File. Initialize with {0}; prepare leaves
 /// the current value unchanged on failure. A NULL path clears the fields; an

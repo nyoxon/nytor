@@ -2498,6 +2498,26 @@ int file_indent_selection(File* file, Selection* sel, Result* result)
 
 
 /// --- FILE_UNINDENT_LINE ---
+static size_t
+unindent_prefix_characters(File* file, const u32string* line)
+{
+	size_t old_size = u32string_get_indent_size(line);
+	size_t indent = u32string_get_indent(line, file->tab_size);
+	size_t remaining =
+		(indent >= file->tab_size) ? indent - file->tab_size : 0;
+	size_t new_size;
+
+	if (file->use_spaces || file->tab_size == 0) {
+		new_size = remaining;
+	}
+	else {
+		new_size =
+			remaining / file->tab_size + (remaining % file->tab_size);
+	}
+
+	return (old_size >= new_size) ? old_size - new_size : 0;
+}
+
 int file_unindent_a_line(File* file, size_t y, Result* result)
 {
 	result_ok(result);
@@ -2505,59 +2525,20 @@ int file_unindent_a_line(File* file, size_t y, Result* result)
 	Line* line = vector_get(&file->lines, y);
 	u32string* line_text = &line->text;
 
-	size_t indent = u32string_get_indent(line_text, file->use_spaces);
-	size_t tab_size = (file->use_spaces) ? file->tab_size : 1;
-	uint32_t c = (file->use_spaces) ? U' ' : U'\t';
+	size_t indent = u32string_get_indent(line_text, file->tab_size);
+	size_t tab_size = file->tab_size;
 
 	if (indent == 0) {
 		return EIE_NOT_AN_ERROR;
 	}
 
 	size_t remaining_indent =
-		(indent >= tab_size) ? (indent - tab_size) : 0;
-
-	size_t size = u32string_size(line_text);
-	size_t new_size = size - indent + remaining_indent;
-	size_t allocation_size;
-
-	if (checked_u32_allocation_size(new_size, &allocation_size) < 0) {
-		result_set_error(
-			result,
-			ERROR_FILE_TOO_LARGE,
-			"file_unindent_a_line: line is too large");
-
-		return EIE_NOT_FATAL_ERROR;
-	}
-
-	uint32_t* new_text = NULL;
-
-	if (new_size > 0) {
-		new_text = malloc(allocation_size);
-
-		if (!new_text) {
-			result_set_error(
-				result,
-				ERROR_MALLOC,
-				"file_unindent_a_line: new_text is a null pointer");
-
-			return EIE_NOT_FATAL_ERROR;
-		}
-
-		for (size_t i = 0; i < remaining_indent; i++) {
-			new_text[i] = c;
-		}
-
-		size_t remaining_size = new_size - remaining_indent;
-
-		if (remaining_size > 0) {
-			memcpy(
-				new_text + remaining_indent,
-				u32string_into_ptr_const(line_text) + indent,
-				remaining_size * sizeof(*new_text));
-		}
-	}
-
-	u32string_replace_text_raw(line_text, new_text, new_size);
+		(indent >= tab_size) ? indent - tab_size : 0;
+	u32string_set_indent(
+		line_text,
+		remaining_indent,
+		file->tab_size,
+		file->use_spaces);
 
 	file->dirty = 1;
 	file->has_dirty_line = 1;
@@ -2577,7 +2558,6 @@ int file_unindent_selection(
 
 	int ret = EIE_OK;
 	int changed = 0;
-	size_t tab_size = (file->use_spaces) ? file->tab_size : 1;
 
 	Position a, b;
 	selection_normalize(sel, &a, &b);
@@ -2591,16 +2571,11 @@ int file_unindent_selection(
 	{
 		u32string* line_text = file_get_line_text(file, a.y);
 
-		size_t indent =
-			u32string_get_indent(line_text, file->use_spaces);
-
-		move_start_sel = (indent >= tab_size) ? tab_size : indent;
+		move_start_sel = unindent_prefix_characters(file, line_text);
 
 		line_text = file_get_line_text(file, b.y);
 
-		indent = u32string_get_indent(line_text, file->use_spaces);
-
-		move_end_sel = (indent >= tab_size) ? tab_size : indent;
+		move_end_sel = unindent_prefix_characters(file, line_text);
 	}
 
 	for (size_t i = a.y; i < b.y + 1; i++) {
@@ -2615,8 +2590,8 @@ int file_unindent_selection(
 		}
 	}
 
-	a.x -= move_start_sel;
-	b.x -= move_end_sel;
+	a.x = (a.x >= move_start_sel) ? a.x - move_start_sel : 0;
+	b.x = (b.x >= move_end_sel) ? b.x - move_end_sel : 0;
 
 	if (selection_start_before_end(sel)) {
 		sel->start.x = (sel->start.x == 0) ? 0 : a.x;
@@ -2723,7 +2698,7 @@ int file_comment_line(
 		return EIE_NOT_FATAL_ERROR;
 	}
 
-	size_t indent = u32string_get_indent(line_text, file->use_spaces);
+	size_t indent = u32string_get_indent_size(line_text);
 	int is_comment = u32string_is_comment(
 		line_text, indent, comment_fmt, comment_fmt_size);
 
@@ -2784,6 +2759,41 @@ int file_comment_line(
 }
 
 
+static size_t indent_char_index_for_visual(
+	const u32string* line_text, size_t visual_target, size_t tab_size)
+{
+	size_t visual = 0;
+	size_t i = 0;
+	size_t size = u32string_size(line_text);
+
+	while (i < size && visual < visual_target) {
+		uint32_t c = u32string_char(line_text, i);
+
+		if (c == U' ') {
+			visual++;
+			i++;
+		}
+
+		else if (c == U'\t') {
+			size_t width = (tab_size > 0) ? tab_size : 1;
+			size_t next = visual + width;
+
+			if (next > visual_target) {
+				break;
+			}
+
+			visual = next;
+			i++;
+		}
+
+		else {
+			break;
+		}
+	}
+
+	return i;
+}
+
 // helper for file_comment_selection
 static int all_lines_comment(
 	File* file,
@@ -2804,8 +2814,10 @@ static int all_lines_comment(
 			continue;
 		}
 
+		// Visual width is used to compare indentation across mixed
+		// spaces/tabs; the char index is used for comment detection.
 		size_t indent =
-			u32string_get_indent(line_text, file->use_spaces);
+			u32string_get_indent(line_text, file->tab_size);
 
 		if (!saw_non_empty) {
 			small = indent;
@@ -2815,8 +2827,9 @@ static int all_lines_comment(
 			small = indent;
 		}
 
+		size_t indent_index = u32string_get_indent_size(line_text);
 		int is_comment = u32string_is_comment(
-			line_text, indent, comment_fmt, comment_fmt_size);
+			line_text, indent_index, comment_fmt, comment_fmt_size);
 
 		if (!is_comment) {
 			all_lines = 0;
@@ -2854,7 +2867,7 @@ space_after_comment(File* file, size_t y, size_t comment_fmt_size)
 		return 0;
 	}
 
-	size_t indent = u32string_get_indent(line_text, file->use_spaces);
+	size_t indent = u32string_get_indent_size(line_text);
 
 	return has_space_after_comment(
 		line_text, indent, comment_fmt_size);
@@ -2937,10 +2950,13 @@ int file_comment_selection(
 		}
 
 		if (comment) {
-			// Empty lines have no indentation to preserve; inserting at the
-			// selection's smallest indent would index past the line.
-			size_t insert_at =
-				u32string_is_empty(line_text) ? 0 : smallest_indent;
+			// Empty lines have no indentation to preserve. For non-empty
+			// lines, insert at the char boundary matching the smallest
+			// visual indent (tabs may be multi-column).
+			size_t insert_at = u32string_is_empty(line_text)
+				? 0
+				: indent_char_index_for_visual(
+					  line_text, smallest_indent, file->tab_size);
 
 			u32string_insert_range_raw(
 				line_text,
@@ -2950,8 +2966,10 @@ int file_comment_selection(
 		}
 
 		else {
-			size_t indent =
-				u32string_get_indent(line_text, file->use_spaces);
+			// Uncomment at the line's own indentation boundary (not the
+			// selection's smallest indent), matching old block/line
+			// comment behavior and mixed space/tab indentation.
+			size_t indent = u32string_get_indent_size(line_text);
 
 			ssize_t index = u32string_find(
 				line_text,

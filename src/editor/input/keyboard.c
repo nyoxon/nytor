@@ -1,11 +1,13 @@
 #include <string.h>
 #include <stdlib.h>
 #include <assert.h>
+#include <stdio.h>
 
 #include "editor/input/keyboard.h"
 #include "editor/core/action.h"
 #include "editor/core/cmd.h"
 #include "editor/core/auto_complete.h"
+#include "plugins/lua_plugin.h"
 #include "util/files.h"
 
 static int editor_handle_language_input(
@@ -61,6 +63,34 @@ int editor_handle_normal_input(Editor* editor, struct normal_key key)
 
 	else if (ret == EIE_FATAL_ERROR) {
 		return 0;
+	}
+
+	for (size_t i = 0; i < editor->config.script_keybinds.size; i++) {
+		const struct script_keybind* sk =
+			vector_get_const(&editor->config.script_keybinds, i);
+		if (!normal_key_equal(&key, &sk->key)) {
+			continue;
+		}
+
+		char path[PATH_MAX_LENGTH];
+		if (!lua_plugin_find(sk->name, path, sizeof(path))) {
+			char msg[PATH_MAX_LENGTH + 64];
+			snprintf(
+				msg,
+				sizeof(msg),
+				"lua script not found: %s",
+				sk->name);
+			prompt_init(&editor->status_bar, msg, PT_INFO);
+			return 1;
+		}
+
+		char err[256] = {0};
+		if (lua_plugin_run(editor, path, 0, NULL, err, sizeof(err)) <
+			0)
+		{
+			lua_plugin_show_error(editor, err);
+		}
+		return 1;
 	}
 
 
@@ -129,11 +159,13 @@ int editor_handle_normal_input(Editor* editor, struct normal_key key)
 		if (editor->sel.active &&
 			editor->sel.start.y != editor->sel.end.y)
 		{
-			editor_selection_complete(editor);
+			editor_selection_complete(
+				editor, editor->config.select_line_selects_next);
 			return 1;
 		}
 
-		editor_select_line(editor);
+		editor_select_line(
+			editor, editor->config.select_line_selects_next);
 
 		return 1;
 	}

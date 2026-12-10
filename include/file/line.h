@@ -11,7 +11,7 @@
 #define MAX_LINE_TOKENS 256
 
 typedef struct {
-	u32string text; // there is only utf32 enconding for now
+	u32string text; // there is only utf32 encoding for now
 	Vector tokens;
 
 	enum lex_state state_in;  // state before

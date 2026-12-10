@@ -6,11 +6,22 @@
 
 #include "editor/core/config.h"
 #include "util/files.h"
+#include "plugins/lua_plugin.h"
 
 void vector_char_array_destroy(void* ptr)
 {
 	char** name = (char**)ptr;
 	free(*name);
+}
+
+void config_free(struct config* config)
+{
+	if (!config) {
+		return;
+	}
+
+	vector_free(&config->language_plugins);
+	vector_free(&config->script_keybinds);
 }
 
 static void
@@ -251,6 +262,10 @@ void config_default(struct config* config)
 		&config->language_plugins,
 		sizeof(char*),
 		vector_char_array_destroy);
+	vector_init(
+		&config->script_keybinds,
+		sizeof(struct script_keybind),
+		NULL);
 
 	config->tab_size = 4;
 	config->use_spaces = 0;
@@ -290,6 +305,53 @@ void config_check_equal_keybinds(
 
 	*index1 = -1;
 	*index2 = -1;
+}
+
+int config_check_script_keybind_conflicts(
+	const struct config* config,
+	size_t* script_index,
+	int* action_index)
+{
+	for (size_t i = 0; i < config->script_keybinds.size; i++) {
+		const struct script_keybind* s =
+			vector_get_const(&config->script_keybinds, i);
+
+		for (int a = 0; a < ACTION_COUNT; a++) {
+			const struct normal_key* ak = &config->keybinds[a];
+			if (normal_key_equal(&s->key, ak)) {
+				if (script_index) {
+					*script_index = i;
+				}
+				if (action_index) {
+					*action_index = a;
+				}
+				return 1;
+			}
+		}
+
+		for (size_t j = i + 1; j < config->script_keybinds.size; j++)
+		{
+			const struct script_keybind* other =
+				vector_get_const(&config->script_keybinds, j);
+			if (normal_key_equal(&s->key, &other->key)) {
+				if (script_index) {
+					*script_index = i;
+				}
+				if (action_index) {
+					*action_index = -(int)j - 2;
+				}
+				return 2;
+			}
+		}
+	}
+
+	if (script_index) {
+		*script_index = (size_t)-1;
+	}
+	if (action_index) {
+		*action_index = -1;
+	}
+	return 0;
 }
 
 static int is_control_char(uint32_t content)
@@ -503,14 +565,18 @@ get_property(const char* line, const char* name, struct color* c)
 	return -1;
 }
 
-static int parse_assignment(char* line, char* key, struct style* s)
+static int parse_key_value(
+	char* line,
+	char* key,
+	size_t key_size,
+	char* value,
+	size_t value_size)
 {
-	if (!line) {
+	if (!line || !key || !value || key_size == 0 || value_size == 0) {
 		return -1;
 	}
 
 	char* eq = strchr(line, '=');
-
 	if (!eq) {
 		return -1;
 	}
@@ -518,9 +584,18 @@ static int parse_assignment(char* line, char* key, struct style* s)
 	*eq = '\0';
 
 	char* key_a = trim(line);
-	strcpy(key, key_a);
+	char* value_a = trim(eq + 1);
 
-	char* value = trim(eq + 1);
+	snprintf(key, key_size, "%s", key_a);
+	snprintf(value, value_size, "%s", value_a);
+	return 0;
+}
+
+static int parse_style_value(char* value, struct style* s)
+{
+	if (!value || !s) {
+		return -1;
+	}
 
 	struct color color;
 
@@ -567,41 +642,38 @@ enum section {
 	SEC_UI,
 	SEC_SYNTAX,
 	SEC_KEYBINDS,
-	SEC_PLUGINS
+	SEC_PLUGINS,
+	SEC_SCRIPTS
 };
 
 static enum section parse_section(const char* line)
 {
-	if (*line != '[') {
+	if (!line || *line != '[') {
 		return SEC_NONE;
 	}
 
 	line++;
-
 	const char* end = strchr(line, ']');
-
 	if (!end) {
 		return SEC_NONE;
 	}
 
-	size_t len = end - line;
-
-	if (strncmp(line, "ui", len) == 0) {
+	size_t len = (size_t)(end - line);
+	if (len == 2 && strncmp(line, "ui", len) == 0) {
 		return SEC_UI;
 	}
-
-	if (strncmp(line, "syntax", len) == 0) {
+	if (len == 6 && strncmp(line, "syntax", len) == 0) {
 		return SEC_SYNTAX;
 	}
-
-	if (strncmp(line, "keybinds", len) == 0) {
+	if (len == 8 && strncmp(line, "keybinds", len) == 0) {
 		return SEC_KEYBINDS;
 	}
-
-	if (strncmp(line, "plugins", len) == 0) {
+	if (len == 7 && strncmp(line, "plugins", len) == 0) {
 		return SEC_PLUGINS;
 	}
-
+	if (len == 7 && strncmp(line, "scripts", len) == 0) {
+		return SEC_SCRIPTS;
+	}
 	return SEC_NONE;
 }
 
@@ -761,30 +833,37 @@ int config_load_specific_theme(
 
 	while (fgets(line, sizeof(line), file)) {
 		struct style s = STYLE_DEFAULT;
+		char key[64] = "";
+		char value[256] = "";
 
 		char* trimmed_line = trim(line);
-		char key[64];
 
-		if (trimmed_line[0] == '\0') {
-			continue;
-		}
-
-		if (trimmed_line[0] == '#') {
+		if (trimmed_line[0] == '\0' || trimmed_line[0] == '#') {
 			continue;
 		}
 
 		if (trimmed_line[0] == '[') {
-			current = parse_section(line);
+			current = parse_section(trimmed_line);
 			continue;
 		}
 
-		parse_assignment(trimmed_line, key, &s);
+		if (parse_key_value(
+				trimmed_line,
+				key,
+				sizeof(key),
+				value,
+				sizeof(value)) < 0)
+		{
+			continue;
+		}
+		if (parse_style_value(value, &s) < 0) {
+			continue;
+		}
 
 		if (current == SEC_UI) {
 			handle_ui(key, s, &config->ui);
 		}
-
-		if (current == SEC_SYNTAX) {
+		else if (current == SEC_SYNTAX) {
 			handle_syntax(key, s, config->theme);
 		}
 	}
@@ -805,26 +884,27 @@ int config_load_specific_theme(
 	return 0;
 }
 
-static void
-parse_assignment_config(char* line, char* key, char* value)
+static int
+parse_quoted_value(const char* value, char* out, size_t out_size)
 {
-	if (!line) {
-		return;
+	if (!value || !out || out_size == 0) {
+		return -1;
 	}
-
-	char* eq = strchr(line, '=');
-
-	if (!eq) {
-		return;
+	if (*value != '"') {
+		return -1;
 	}
-
-	*eq = '\0';
-
-	char* key_a = trim(line);
-	strcpy(key, key_a);
-
-	char* value_a = trim(eq + 1);
-	strcpy(value, value_a);
+	value++;
+	const char* end = strrchr(value, '"');
+	if (!end) {
+		return -1;
+	}
+	size_t len = (size_t)(end - value);
+	if (len >= out_size) {
+		len = out_size - 1;
+	}
+	memcpy(out, value, len);
+	out[len] = '\0';
+	return 0;
 }
 
 static void
@@ -835,35 +915,27 @@ handle_ui_config(char* key, char* value, struct config* config)
 	}
 
 	if (strcmp(key, "theme") == 0) {
-		if (*value == '"') {
-			value++;
-
-			char* end = strchr(value, '"');
-
-			if (end) {
-				size_t len = end - value;
-				strncpy(config->theme_path, value, len);
-				config->theme_path[len] = '\0';
-			}
+		char parsed[PATH_MAX_LENGTH];
+		if (parse_quoted_value(value, parsed, sizeof(parsed)) == 0) {
+			snprintf(
+				config->theme_path,
+				sizeof(config->theme_path),
+				"%s",
+				parsed);
 		}
+		return;
 	}
 
 	if (strcmp(key, "shell") == 0) {
-		if (*value == '"') {
-			value++;
-
-			char* end = strchr(value, '"');
-
-			if (end) {
-				size_t len = end - value;
-				strncpy(config->shell, value, len);
-				config->shell[len] = '\0';
-
-				if (strcmp(config->shell, "auto") == 0) {
-					config->auto_shell = 1;
-				}
+		char parsed[PATH_MAX_LENGTH];
+		if (parse_quoted_value(value, parsed, sizeof(parsed)) == 0) {
+			snprintf(
+				config->shell, sizeof(config->shell), "%s", parsed);
+			if (strcmp(config->shell, "auto") == 0) {
+				config->auto_shell = 1;
 			}
 		}
+		return;
 	}
 
 	if (strcmp(key, "use_autocomplete") == 0) {
@@ -1082,7 +1154,8 @@ static struct normal_key parse_keybind(const char* str)
 
 	while (*str) {
 		if (*str == '+') {
-			size_t len = str - start;
+			size_t len = (start <= str) ? str - start : 0;
+
 			char part[len + 1];
 			part[len] = '\0';
 			strncpy(part, start, len);
@@ -1349,6 +1422,53 @@ static void handle_plugins(
 	}
 }
 
+static int config_is_valid_script_name(const char* name)
+{
+	if (!name || !*name) {
+		return 0;
+	}
+	if (strchr(name, '/') || strchr(name, '\\')) {
+		return 0;
+	}
+	if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
+		return 0;
+	}
+	return 1;
+}
+
+static void handle_scripts(
+	const char* key, const char* value, struct config* config)
+{
+	if (!config_is_valid_script_name(key)) {
+		return;
+	}
+
+	struct normal_key kb = parse_keybind(value);
+	if ((int)kb.content == -1) {
+		return;
+	}
+	if (kb.content == KEY_CONTENT_NONE) {
+		return;
+	}
+
+	/* replace existing binding for same script name */
+	for (size_t i = 0; i < config->script_keybinds.size; i++) {
+		struct script_keybind* existing =
+			vector_get(&config->script_keybinds, i);
+		if (strcmp(existing->name, key) == 0) {
+			existing->key = kb;
+			return;
+		}
+	}
+
+	struct script_keybind entry;
+	memset(&entry, 0, sizeof(entry));
+	entry.key = kb;
+	strncpy(entry.name, key, PATH_MAX_LENGTH - 1);
+	entry.name[PATH_MAX_LENGTH - 1] = '\0';
+	vector_push(&config->script_keybinds, &entry);
+}
+
 int config_load(struct config* config)
 {
 	char path[PATH_MAX_LENGTH];
@@ -1368,35 +1488,40 @@ int config_load(struct config* config)
 	enum section current = SEC_NONE;
 
 	while (fgets(line, sizeof(line), file)) {
-		char* trimmed_line = trim(line);
 		char key[64] = "";
-		char value[64] = "";
+		char value[256] = "";
+		char* trimmed_line = trim(line);
 
-		if (trimmed_line[0] == '\0') {
-			continue;
-		}
-
-		if (trimmed_line[0] == '#') {
+		if (trimmed_line[0] == '\0' || trimmed_line[0] == '#') {
 			continue;
 		}
 
 		if (trimmed_line[0] == '[') {
-			current = parse_section(line);
+			current = parse_section(trimmed_line);
 			continue;
 		}
 
-		parse_assignment_config(trimmed_line, key, value);
+		if (parse_key_value(
+				trimmed_line,
+				key,
+				sizeof(key),
+				value,
+				sizeof(value)) < 0)
+		{
+			continue;
+		}
 
 		if (current == SEC_UI) {
 			handle_ui_config(key, value, config);
 		}
-
 		else if (current == SEC_KEYBINDS) {
 			handle_keybinds(key, value, config);
 		}
-
 		else if (current == SEC_PLUGINS) {
 			handle_plugins(key, value, config);
+		}
+		else if (current == SEC_SCRIPTS) {
+			handle_scripts(key, value, config);
 		}
 	}
 

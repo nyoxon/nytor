@@ -2650,7 +2650,7 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 			free(source);
 
 			if (run_result < 0) {
-				prompt_init(&editor->status_bar, error, PT_INFO);
+				lua_plugin_show_error(editor, error);
 			}
 
 			free_lua_command_arguments(args, argc);
@@ -2708,10 +2708,7 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 			goto cleanup;
 		}
 
-		if (editor_get_actual_file(editor)->lexer) {
-			file_destroy_tokens(
-				&editor_get_actual_file(editor)->file);
-		}
+		editor_file_destroy_tokens(editor_get_actual_file(editor));
 
 		editor_get_actual_file(editor)->lexer = NULL;
 		editor_get_actual_file(editor)->language = NULL;
@@ -3230,14 +3227,16 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 		}
 
 		if (strcmp(arg, "complete") == 0) {
-			editor_selection_complete(editor);
+			editor_selection_complete(
+				editor, editor->config.select_line_selects_next);
 
 			goto cleanup;
 		}
 
 		if (strcmp(arg, "line") == 0) {
 			if (n == 2) {
-				editor_select_line(editor);
+				editor_select_line(
+					editor, editor->config.select_line_selects_next);
 
 				goto cleanup;
 			}
@@ -3273,7 +3272,8 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 
 			editor_cursor_move(editor, (Position){0, index});
 
-			editor_select_line(editor);
+			editor_select_line(
+				editor, editor->config.select_line_selects_next);
 
 			goto cleanup;
 		}
@@ -3956,17 +3956,10 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 
 		if (strcmp(arg, "language") == 0) {
 			if (n == 2) {
-				if (editor_get_actual_file(editor)->language) {
-					editor_get_actual_file(editor)->language = NULL;
-				}
-
-				if (editor_get_actual_file(editor)->lexer) {
-					editor_get_actual_file(editor)->lexer = NULL;
-
-					file_destroy_tokens(
-						&editor_get_actual_file(editor)->file);
-				}
-
+				editor_file_destroy_tokens(
+					editor_get_actual_file(editor));
+				editor_get_actual_file(editor)->lexer = NULL;
+				editor_get_actual_file(editor)->language = NULL;
 				goto cleanup;
 			}
 
@@ -3986,7 +3979,7 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 				goto cleanup;
 			}
 
-			editor_get_actual_file(editor)->tokenized = 1;
+			editor_get_actual_file(editor)->tokenized = 0;
 			editor_create_syntax(editor);
 
 			goto cleanup;
@@ -4269,8 +4262,7 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 			prompt_init(
 				&editor->status_bar, strerror(errno), PT_INFO);
 
-			window_close(&editor->window);
-			editor->has_window = 0;
+			editor_close_window(editor);
 
 			goto cleanup;
 		}
@@ -4296,8 +4288,7 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 						strerror(errno),
 						PT_INFO);
 
-					window_close(&editor->window);
-					editor->has_window = 0;
+					editor_close_window(editor);
 
 					goto cleanup;
 				}
@@ -4387,7 +4378,7 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 				error,
 				sizeof(error)) < 0)
 		{
-			prompt_init(&editor->status_bar, error, PT_INFO);
+			lua_plugin_show_error(editor, error);
 		}
 
 		free_lua_command_arguments(args, argc);

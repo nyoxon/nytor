@@ -7,7 +7,5 @@
 // TUI function
 void editor_render(Editor* editor);
 
-void editor_move_screen_cursor(Editor* editor);
-
 
 #endif

@@ -48,8 +48,7 @@ window_handle_normal_input(Editor* editor, struct normal_key key)
 
 	if (normal_key_equal(&key, &editor->config.keybinds[ACTION_QUIT]))
 	{
-		window_close(&editor->window);
-		editor->has_window = 0;
+		editor_close_window(editor);
 	}
 
 	else if (content == ARROW_RIGHT && modifiers == 0) {
@@ -124,13 +123,11 @@ window_handle_normal_input(Editor* editor, struct normal_key key)
 			: WINDOW_CLOSE;
 
 		if (result == WINDOW_CLOSE) {
-			window_close(&editor->window);
-			editor->has_window = 0;
+			editor_close_window(editor);
 		}
 
 		else if (result == WINDOW_QUIT_PROGRAM) {
-			window_close(&editor->window);
-			editor->has_window = 0;
+			editor_close_window(editor);
 
 			return 0;
 		}
@@ -294,13 +291,11 @@ window_handle_mouse_input(Editor* editor, struct mouse_event mouse)
 				: WINDOW_CLOSE;
 
 			if (result == WINDOW_CLOSE) {
-				window_close(&editor->window);
-				editor->has_window = 0;
+				editor_close_window(editor);
 			}
 
 			else if (result == WINDOW_QUIT_PROGRAM) {
-				window_close(&editor->window);
-				editor->has_window = 0;
+				editor_close_window(editor);
 
 				return 0;
 			}
