@@ -404,6 +404,9 @@ typedef struct {
 	void (*L_unref)(lua_State*, int, int);
 	int (*rawgeti)(lua_State*, int, long long);
 	int (*type)(lua_State*, int);
+
+	int (*absindex)(lua_State*, int);
+	long long (*len)(lua_State*, int);
 } LuaApi;
 
 
@@ -521,14 +524,14 @@ typedef struct {
 ///
 /// Call type(). The return values are:
 ///
-/// - LUA_TNONE          -  non-existent index
-/// - LUA_TNIL           -  nil
-/// - LUA_TBOOLEAN       -  boolean
-/// - LUA_TNUMBER        -  number
-/// - LUA_TSTRING        -  string
-/// - LUA_TTABLE         -  table
-/// - LUA_TFUNCTION      -  function
-/// - LUA_TUSERDATA      -  userdata
+/// - LUA_TNONE 0         -  non-existent index
+/// - LUA_TNIL  1         -  nil
+/// - LUA_TBOOLEAN 2       -  boolean
+/// - LUA_TNUMBER 3       -  number
+/// - LUA_TSTRING 4       -  string
+/// - LUA_TTABLE  5       -  table
+/// - LUA_TFUNCTION 6     -  function
+/// - LUA_TUSERDATA 7     -  userdata
 /// - LUA_TLIGHTUSERDATA -  lightuserdata
 /// - LUA_TTHREAD        -  thread
 
@@ -1036,6 +1039,8 @@ static int lua_api_load(LuaApi* api)
 	LOAD(pushlstring, "lua_pushlstring");
 	LOAD(tolstring, "lua_tolstring");
 	LOAD(touserdata, "lua_touserdata");
+	LOAD(absindex, "lua_absindex");
+	LOAD(len, "luaL_len");
 	// optional: needed for Lua-created windows (callbacks kept in registry)
 	*(void**)(&api->gettop) = load_symbol(api->library, "lua_gettop");
 	*(void**)(&api->settop) = load_symbol(api->library, "lua_settop");
@@ -1121,6 +1126,71 @@ static int push_result(LuaContext* ctx, lua_State* state, int result)
 	return 1;
 }
 
+
+/// @brief Get a Lua table and return a clipboard-like
+/// string
+///
+/// @param index Index of the table on the stac
+///
+/// @return A null terminated and clipboard-like
+/// string allocated on the heap.
+static char*
+lua_join_lines(lua_State* state, LuaContext* ctx, int index)
+{
+	index = ctx->api->absindex(state, index);
+
+	long long n = ctx->api->len(state, index);
+	size_t cap = 64, len = 0;
+
+	char* out = malloc(cap);
+
+	if (!out) {
+		return NULL;
+	}
+
+	for (long long i = 1; i <= n; i++) {
+		ctx->api->rawgeti(state, index, i);
+
+		size_t slen;
+		const char* s = ctx->api->tolstring(state, -1, &slen);
+
+		if (!s) {
+			ctx->api->settop(state, -2);
+			free(out);
+			return NULL;
+		}
+
+		size_t need = len + slen + 2; // \n + \0
+
+		if (need > cap) {
+			while (cap < need) {
+				cap *= 2;
+			}
+
+			char* tmp = realloc(out, cap);
+
+			if (!tmp) {
+				ctx->api->settop(state, -2);
+				free(out);
+				return NULL;
+			}
+
+			out = tmp;
+		}
+
+		memcpy(out + len, s, slen);
+		len += slen;
+
+		if (i < n) {
+			out[len++] = '\n';
+		}
+
+		ctx->api->settop(state, -2);
+	}
+
+	out[len] = '\0';
+	return out;
+}
 
 // --- API FUNCTIONS ---
 
@@ -1272,8 +1342,7 @@ static int api_open_terminal(lua_State* state)
 {
 	LuaContext* ctx = context(state);
 
-	push_result(
-		ctx, state, editor_open_terminal(ctx->editor, NULL, 0));
+	push_result(ctx, state, editor_open_terminal(ctx->editor, NULL));
 
 	return 1;
 }
@@ -1317,7 +1386,7 @@ static int api_next_file(lua_State* state)
 	LuaContext* ctx = context(state);
 
 	push_result(
-		ctx, state, editor_change_next_file(ctx->editor, NULL, 0));
+		ctx, state, editor_change_next_file(ctx->editor, NULL));
 
 	return 1;
 }
@@ -1333,7 +1402,7 @@ static int api_prev_file(lua_State* state)
 	LuaContext* ctx = context(state);
 
 	push_result(
-		ctx, state, editor_change_prev_file(ctx->editor, NULL, 0));
+		ctx, state, editor_change_prev_file(ctx->editor, NULL));
 
 	return 1;
 }
@@ -1355,8 +1424,7 @@ static int api_new_file(lua_State* state)
 			ctx->editor,
 			boolean_arg(ctx, state, 1) // internal
 			,
-			NULL,
-			0));
+			NULL));
 
 	return 1;
 }
@@ -1372,18 +1440,29 @@ static int api_internal_file(lua_State* state)
 	LuaContext* ctx = context(state);
 
 	const char* name = string_arg(ctx, state, 1);
-	const char* contents = string_arg(ctx, state, 2);
+	int type = ctx->api->type(state, 2);
+	char* contents = NULL;
+
+	if (type == 5) { // table
+		contents = lua_join_lines(state, ctx, 2);
+	}
+
+	else {
+		contents = (char*)string_arg(ctx, state, 2);
+	}
 
 	Clipboard clipboard = clipboard_new();
 
 	if (contents) {
-		u32string_free(&clipboard.text);
-
 		clipboard.text = u32string_from(contents);
 	}
 
+	if (type == 5) {
+		free(contents);
+	}
+
 	int ret = editor_create_internal_file(
-		ctx->editor, name, &clipboard, NULL, 0);
+		ctx->editor, name, &clipboard, NULL);
 
 	clipboard_free(&clipboard);
 	return push_result(ctx, state, ret);
@@ -1405,7 +1484,7 @@ static int api_open_file(lua_State* state)
 	}
 
 	int ret = editor_open_file(
-		ctx->editor, path, boolean_arg(ctx, state, 2), NULL, 0);
+		ctx->editor, path, boolean_arg(ctx, state, 2), NULL);
 
 	return push_result(ctx, state, ret < 0 ? ret : 0);
 }
@@ -1430,17 +1509,15 @@ static int api_close_file(lua_State* state)
 		return push_result(ctx, state, -1);
 	}
 
-	Result result = {0};
-	int ret;
+	int ret = 0;
+
 	if (force) {
 		ret = editor_close_file_forced(
-			ctx->editor, (size_t)index - 1, &result, 0);
+			ctx->editor, (size_t)index - 1, NULL);
 	}
 	else {
-		ret = editor_close_file(
-			ctx->editor, (size_t)index - 1, &result, 0);
+		ret = editor_close_file(ctx->editor, (size_t)index - 1, NULL);
 	}
-	result_free(&result);
 
 	return push_result(ctx, state, ret < 0 ? -1 : 0);
 }
@@ -1454,10 +1531,8 @@ static int api_close_file(lua_State* state)
 static int api_close_actual_file(lua_State* state)
 {
 	LuaContext* ctx = context(state);
-	Result result = {0};
 	int ret = editor_close_file(
-		ctx->editor, ctx->editor->actual_file_index, &result, 0);
-	result_free(&result);
+		ctx->editor, ctx->editor->actual_file_index, NULL);
 
 	return push_result(ctx, state, ret < 0 ? -1 : 0);
 }
@@ -1488,9 +1563,7 @@ static int api_save_file(lua_State* state)
 	}
 
 	return push_result(
-		ctx,
-		state,
-		editor_save_file(ctx->editor, file_index, NULL, 0));
+		ctx, state, editor_save_file(ctx->editor, file_index, NULL));
 }
 
 
@@ -1507,7 +1580,7 @@ static int api_save_actual_file(lua_State* state)
 		ctx,
 		state,
 		editor_save_file(
-			ctx->editor, ctx->editor->actual_file_index, NULL, 0));
+			ctx->editor, ctx->editor->actual_file_index, NULL));
 }
 
 
@@ -1529,10 +1602,8 @@ static int api_change_file(lua_State* state)
 		return push_result(ctx, state, -1);
 	}
 
-	Result result = {0};
 	int ret = editor_change_actual_file(
-		ctx->editor, (size_t)index - 1, &result, 0);
-	result_free(&result);
+		ctx->editor, (size_t)index - 1, NULL);
 
 	return push_result(ctx, state, ret < 0 ? -1 : 0);
 }
@@ -1721,7 +1792,7 @@ static int api_copy(lua_State* state)
 	LuaContext* ctx = context(state);
 
 	return push_result(
-		ctx, state, editor_copy_selection(ctx->editor, NULL, 0));
+		ctx, state, editor_copy_selection(ctx->editor, NULL));
 }
 
 /// @brief Paste the clipboard at the cursor's position
@@ -1734,7 +1805,7 @@ static int api_paste(lua_State* state)
 	LuaContext* ctx = context(state);
 
 	return push_result(
-		ctx, state, editor_paste_clipboard(ctx->editor, NULL, 0));
+		ctx, state, editor_paste_clipboard(ctx->editor, NULL));
 }
 
 /// @brief Delete a char or a selection
@@ -1749,7 +1820,7 @@ static int api_delete(lua_State* state)
 	return push_result(
 		ctx,
 		state,
-		editor_delete_char_or_selection(ctx->editor, 0, 0, NULL, 0));
+		editor_delete_char_or_selection(ctx->editor, 0, 0, NULL));
 }
 
 
@@ -1763,9 +1834,7 @@ static int api_delete_left(lua_State* state)
 	LuaContext* ctx = context(state);
 
 	push_result(
-		ctx,
-		state,
-		editor_del_from_cursor_left(ctx->editor, NULL, 0));
+		ctx, state, editor_del_from_cursor_left(ctx->editor, NULL));
 
 	return 1;
 }
@@ -1781,9 +1850,7 @@ static int api_delete_right(lua_State* state)
 	LuaContext* ctx = context(state);
 
 	push_result(
-		ctx,
-		state,
-		editor_del_from_cursor_right(ctx->editor, NULL, 0));
+		ctx, state, editor_del_from_cursor_right(ctx->editor, NULL));
 
 	return 1;
 }
@@ -1801,9 +1868,7 @@ static int api_insert_newline(lua_State* state)
 	int ignore = boolean_arg(ctx, state, 1);
 
 	return push_result(
-		ctx,
-		state,
-		editor_insert_newline(ctx->editor, ignore, NULL, 0));
+		ctx, state, editor_insert_newline(ctx->editor, ignore, NULL));
 }
 
 
@@ -1819,7 +1884,7 @@ static int api_indent(lua_State* state)
 	return push_result(
 		ctx,
 		state,
-		editor_indent_selection_or_line(ctx->editor, NULL, 0));
+		editor_indent_selection_or_line(ctx->editor, NULL));
 }
 
 
@@ -1835,7 +1900,7 @@ static int api_unindent(lua_State* state)
 	return push_result(
 		ctx,
 		state,
-		editor_unindent_selection_or_line(ctx->editor, NULL, 0));
+		editor_unindent_selection_or_line(ctx->editor, NULL));
 }
 
 
@@ -1851,7 +1916,7 @@ static int api_comment(lua_State* state)
 	return push_result(
 		ctx,
 		state,
-		editor_comment_line_or_selection(ctx->editor, NULL, 0));
+		editor_comment_line_or_selection(ctx->editor, NULL));
 }
 
 
@@ -1867,7 +1932,7 @@ static int api_move_up(lua_State* state)
 	return push_result(
 		ctx,
 		state,
-		editor_move_line_or_selection_up(ctx->editor, NULL, 0));
+		editor_move_line_or_selection_up(ctx->editor, NULL));
 }
 
 
@@ -1883,7 +1948,7 @@ static int api_move_down(lua_State* state)
 	return push_result(
 		ctx,
 		state,
-		editor_move_line_or_selection_down(ctx->editor, NULL, 0));
+		editor_move_line_or_selection_down(ctx->editor, NULL));
 }
 
 
@@ -1896,7 +1961,7 @@ static int api_undo(lua_State* state)
 {
 	LuaContext* ctx = context(state);
 
-	push_result(ctx, state, editor_undo(ctx->editor, NULL, 0));
+	push_result(ctx, state, editor_undo(ctx->editor, NULL));
 
 	return 1;
 }
@@ -1911,7 +1976,7 @@ static int api_redo(lua_State* state)
 {
 	LuaContext* ctx = context(state);
 
-	return push_result(ctx, state, editor_redo(ctx->editor, NULL, 0));
+	return push_result(ctx, state, editor_redo(ctx->editor, NULL));
 }
 
 /// @brief Indicates whether the codepoint is a word char
@@ -1984,11 +2049,11 @@ static int api_replace(lua_State* state)
 
 	if (boolean_arg(ctx, state, 3)) {
 		editor_replace_within_selection(
-			ctx->editor, &pattern, &text, NULL, 0);
+			ctx->editor, &pattern, &text, NULL);
 	}
 
 	else {
-		editor_replace_pattern(ctx->editor, &pattern, &text, NULL, 0);
+		editor_replace_pattern(ctx->editor, &pattern, &text, NULL);
 	}
 
 	u32string_free(&pattern);
@@ -2198,13 +2263,30 @@ static int api_insert(lua_State* state)
 {
 	LuaContext* ctx = context(state);
 
-	const char* value = ctx->api->tolstring(state, 1, NULL);
+	int type = ctx->api->type(state, 1);
+	char* value = NULL;
+
+	if (type == 5) { // table
+		value = lua_join_lines(state, ctx, 1);
+	}
+
+	else {
+		value = (char*)ctx->api->tolstring(state, 1, NULL);
+	}
 
 	if (!value) {
+		if (type == 5) {
+			free(value);
+		}
+
 		return push_result(ctx, state, -1);
 	}
 
 	if (*value == '\0') {
+		if (type == 5) {
+			free(value);
+		}
+
 		return push_result(ctx, state, 0);
 	}
 
@@ -2213,7 +2295,11 @@ static int api_insert(lua_State* state)
 	Clipboard cb = clipboard_new();
 	cb.text = u32string_from(value);
 
-	int ret = editor_insert_clipboard(editor, &cb, NULL, 0);
+	if (type == 5) {
+		free(value);
+	}
+
+	int ret = editor_insert_clipboard(editor, &cb, NULL);
 
 	clipboard_free(&cb);
 
@@ -3345,10 +3431,10 @@ static int api_set_actual_tab_size(lua_State* state)
 }
 
 
-/// @brief Toggle the file's use_spaces
+/// @brief Set the file's use_spaces
 ///
 /// \code
-/// toggle_use_spaces(index: integer) -> integer
+/// set_use_spaces(index: integer, value: boolean) -> integer
 /// \endcode
 static int api_set_use_spaces(lua_State* state)
 {
@@ -3367,26 +3453,28 @@ static int api_set_use_spaces(lua_State* state)
 		return 1;
 	}
 
+	int value = boolean_arg(ctx, state, 2);
+
 	EditorFile* ef = vector_get(files, number - 1);
 
-	ef->file.use_spaces = !ef->file.use_spaces;
+	ef->file.use_spaces = value;
 
 	ctx->api->pushinteger(state, 0);
 	return 1;
 }
 
-/// @brief Toggle the actual files's use_spaces
+/// @brief Set the actual files's use_spaces
 ///
 /// \code
-/// toggle_actual_use_spaces(void) -> void
+/// set_actual_use_spaces(value: boolean) -> void
 /// \endcode
-static int api_toggle_actual_use_spaces(lua_State* state)
+static int api_set_actual_use_spaces(lua_State* state)
 {
 	LuaContext* ctx = context(state);
 
 	EditorFile* ef = editor_get_actual_file(ctx->editor);
 
-	ef->file.use_spaces = !ef->file.use_spaces;
+	ef->file.use_spaces = boolean_arg(ctx, state, 1);
 
 	return 0;
 }
@@ -3454,7 +3542,7 @@ static int api_set_name(lua_State* state)
 	}
 
 	int ret =
-		editor_set_file_name(ctx->editor, string, index - 1, NULL, 0);
+		editor_set_file_name(ctx->editor, string, index - 1, NULL);
 
 	if (ret == 0) {
 		editor_prompt_init(ctx->editor);
@@ -3484,7 +3572,7 @@ static int api_set_actual_name(lua_State* state)
 	}
 
 	int ret = editor_set_file_name(
-		ctx->editor, string, ctx->editor->actual_file_index, NULL, 0);
+		ctx->editor, string, ctx->editor->actual_file_index, NULL);
 
 	if (ret == 0) {
 		editor_prompt_init(ctx->editor);
@@ -3865,7 +3953,11 @@ static int api_has_selection(lua_State* state)
 }
 
 
-// get_selection(void) -> string
+/// @brief Get the content of a selection
+///
+/// \code
+/// get_selection(void) -> string
+/// \endcode
 static int api_get_selection(lua_State* state)
 {
 	LuaContext* ctx = context(state);
@@ -3903,15 +3995,11 @@ static int api_get_selection(lua_State* state)
 }
 
 
-// returns  the boundaries of an active selection
-
-// get_selection_limits(void) -> (
-// start_x: integer,
-// start_y: integer,
-// end_x: integer,
-// end_y: integer)
-
-// start_x will be -1 if there isn't an active selection
+/// @brief Return the boundaries of an active selection
+///
+/// \code
+/// get_selection_limits(void) -> (x1, y1, x2, y2)
+/// \endcode
 static int api_get_selection_limits(lua_State* state)
 {
 	LuaContext* ctx = context(state);
@@ -4008,8 +4096,11 @@ static int api_set_actual_dirty(lua_State* state)
 	return 1;
 }
 
-
-// set_line_dirty(line: integer) -> integer
+/// @brief Set the @b dirty flag of a line
+///
+/// \code
+/// set_line_dirty(line: integer) -> integer
+/// \endcode
 static int api_set_line_dirty(lua_State* state)
 {
 	LuaContext* ctx = context(state);
@@ -4036,16 +4127,35 @@ static int api_set_line_dirty(lua_State* state)
 	return 1;
 }
 
-// gutter_width(void) -> integer
+/// @brief Return the gutter width of the file
+///
+/// The gutter width is the size of the space reserved
+/// for rendering line numbers.
+///
+/// \code
+/// gutter_width(index: integer) -> integer
+/// \endcode
 static int api_gutter_width(lua_State* state)
 {
 	LuaContext* ctx = context(state);
 
-	Editor* editor = ctx->editor;
+	int valid = 0;
+	long long number = integer_arg(ctx, state, 1, &valid);
 
-	size_t gutter = (editor->config.line_numbers)
-		? get_gutter_width(
-			  file_num_lines(&editor_get_actual_file(editor)->file))
+	Vector* files = &ctx->editor->files;
+
+	if (!valid || number < 1 ||
+		(unsigned long long)number > files->size)
+	{
+		ctx->api->pushinteger(state, -1);
+
+		return 1;
+	}
+
+	EditorFile* ef = vector_get(files, number - 1);
+
+	size_t gutter = (ctx->editor->config.line_numbers)
+		? get_gutter_width(file_num_lines(&ef->file))
 		: 0;
 
 	ctx->api->pushinteger(state, (long long)gutter);
@@ -4054,7 +4164,35 @@ static int api_gutter_width(lua_State* state)
 }
 
 
-// has_window(void) -> bool
+/// @brief Return the gutter width of the actual file
+///
+/// The gutter width is the size of the space reserved
+/// for rendering line numbers.
+///
+/// \code
+/// actual_gutter_width(void) -> integer
+/// \endcode
+static int api_actual_gutter_width(lua_State* state)
+{
+	LuaContext* ctx = context(state);
+
+	EditorFile* ef = editor_get_actual_file(ctx->editor);
+
+	size_t gutter = (ctx->editor->config.line_numbers)
+		? get_gutter_width(file_num_lines(&ef->file))
+		: 0;
+
+	ctx->api->pushinteger(state, (long long)gutter);
+
+	return 1;
+}
+
+
+/// @brief Return whether the editor has an active window
+///
+/// \code
+/// has_window(void) -> bool
+/// \endcode
 static int api_has_window(lua_State* state)
 {
 	LuaContext* ctx = context(state);
@@ -4062,8 +4200,11 @@ static int api_has_window(lua_State* state)
 	return 1;
 }
 
-
-// close_window(void) -> void
+/// @brief Close an active window
+///
+/// \code
+/// close_window(void) -> void
+/// \endcode
 static int api_close_window(lua_State* state)
 {
 	LuaContext* ctx = context(state);
@@ -4072,6 +4213,12 @@ static int api_close_window(lua_State* state)
 }
 
 
+/// @brief Create a summary of an error message that has
+/// occurred when running a script
+///
+/// @param error Error mesage
+/// @param[out] out Output
+/// @param out_size Size of the already reserved output
 static void
 lua_error_summary(const char* error, char* out, size_t out_size)
 {
@@ -4084,7 +4231,7 @@ lua_error_summary(const char* error, char* out, size_t out_size)
 		return;
 	}
 
-	/* skip leading whitespace/newlines */
+	// skip leading whitespace/newlines
 	while (*error && (unsigned char)*error <= 32) {
 		error++;
 	}
@@ -4121,6 +4268,14 @@ lua_error_summary(const char* error, char* out, size_t out_size)
 	}
 }
 
+
+/// @brief Indicates whether the error message would
+/// exceed the prompt size
+///
+/// @param error Error message
+/// @param max_prompt Max prompt size
+///
+/// @return 1 means true
 static int
 lua_error_needs_buffer(const char* error, size_t max_prompt)
 {
@@ -4137,6 +4292,14 @@ lua_error_needs_buffer(const char* error, size_t max_prompt)
 	return len > max_prompt;
 }
 
+
+/// @brief Show a lua script error
+///
+/// Where this message appears depends on the nature
+/// of the error message. If it is larger than the prompt,
+/// a file will be created that displays the error message.
+/// In an error message file already exists, it will be
+/// recreated.
 void lua_plugin_show_error(Editor* editor, const char* error)
 {
 	if (!editor) {
@@ -4175,14 +4338,14 @@ void lua_plugin_show_error(Editor* editor, const char* error)
 		return;
 	}
 
-	/* open/update internal buffer with full error */
+	// open/update internal buffer with full error
 	for (size_t i = 0; i < editor->files.size; i++) {
 		EditorFile* ef = vector_get(&editor->files, i);
 		const char* name = (ef->type == EDITOR_FILE_LOADED)
 			? ef->file.filename
 			: NULL;
 		if (name && strcmp(name, "*lua-error*") == 0) {
-			editor_close_file_forced(editor, i, NULL, 0);
+			editor_close_file_forced(editor, i, NULL);
 			break;
 		}
 	}
@@ -4191,15 +4354,12 @@ void lua_plugin_show_error(Editor* editor, const char* error)
 	u32string_free(&cb.text);
 	cb.text = u32string_from(error ? error : "Lua plugin failed");
 
-	Result result = {0};
 	if (editor_create_internal_file(
-			editor, "*lua-error*", &cb, &result, 0) < 0)
+			editor, "*lua-error*", &cb, NULL) < 0)
 	{
-		result_free(&result);
 		clipboard_free(&cb);
 		return;
 	}
-	result_free(&result);
 	clipboard_free(&cb);
 
 	EditorFile* ef = editor_get_actual_file(editor);
@@ -4209,6 +4369,11 @@ void lua_plugin_show_error(Editor* editor, const char* error)
 	editor_cursor_move(editor, (Position){0, 0});
 }
 
+
+/// @brief Create a Vector of strings
+///
+/// @param[out] content Pointer to the vector that will be filled
+/// @param text A clipboard-like string
 static void lua_window_fill_content(Vector* content, const char* text)
 {
 	if (!text) {
@@ -4240,33 +4405,64 @@ static void lua_window_fill_content(Vector* content, const char* text)
 	}
 }
 
-
-// window(position, content, callback) -> integer
-// position: "center" (or nil) for centralized window.
-// content: string (newline-separated) or array table of strings.
-// callback(index, line) is optional; called on selection (Enter/Space/Tab/click).
-//   index is 1-based, line is the selected text.
-//   return 0 to keep window open, 2 to quit program, anything else closes.
-// Returns 1 on success, 0 on failure.
-// Notes: fails if a window already exists; creating a window should be the
-// last action of the script (the editor owns the window after the script).
+/// @brief Create a window
+///
+/// \code
+/// window(pos: string, content: string|table, callback: function)
+//    -> integer
+/// \endcode
+///
+/// Pos must be "center", "centered", "centre" or nil. The support
+/// for custom positions must be implemented later on.
+///
+/// The content must be either a clipboard-like string or a table
+/// of strings.
+///
+/// The basic signature of callback is:
+///
+/// \code
+/// callback(index, line) -> integer
+/// \endcode
+///
+/// @a index is the 1-based index of the selected line inside
+/// the window's content; @a line is the integral content of the
+/// selected line.
+/// The returned value indicates what to do with the window
+/// after the callback has finished. The possible values are:
+///
+/// - 0 (WINDOW_KEEP_OPEN)    -> keep the window open
+/// - 1 (WINDOW_CLOSE)        -> close the window
+/// - 2 (WINDOW_QUIT_PROGRAM) -> quit the program
+/// - anything else (WINDOW_CLOSE)
+///
+/// @subsection lua_window_contract Lua's window TERMS OF USE
+///
+/// By creating windows using Lua scripts, you agree to:
+///
+/// - Do not attempt to create more than one window inside the
+///    same script
+/// - Terminate the script immediately after creating a window
+/// - That your callback won't break the program
+///
+/// Breaking these rules will result in deep sadness (a nice name
+/// for segfaults or worse)
 static int api_window(lua_State* state)
 {
 	LuaContext* ctx = context(state);
 	Editor* editor = ctx->editor;
 
-	/* fail if a window already exists or this script already created one */
+	// fail if a window already exists or this script already created one
 	if (editor->has_window || ctx->window_created) {
-		ctx->api->pushinteger(state, 0);
+		ctx->api->pushinteger(state, -1);
 		return 1;
 	}
 
-	/* need registry/type helpers to keep callback alive safely */
+	// need registry/type helpers to keep callback alive safely
 	if (!ctx->api->L_ref || !ctx->api->rawgeti || !ctx->api->type ||
 		!ctx->api->pushvalue || !ctx->api->gettop ||
 		!ctx->api->settop)
 	{
-		ctx->api->pushinteger(state, 0);
+		ctx->api->pushinteger(state, -1);
 		return 1;
 	}
 
@@ -4278,7 +4474,7 @@ static int api_window(lua_State* state)
 	options.tab_size = editor_get_actual_file(editor)->file.tab_size;
 	options.on_select = NULL;
 
-	/* position (currently only centralized is supported) */
+	// position (currently only centralized is supported)
 	int arg_type = ctx->api->type(state, 1);
 	if (arg_type == 4 /* LUA_TSTRING */) {
 		const char* pos = string_arg(ctx, state, 1);
@@ -4287,8 +4483,8 @@ static int api_window(lua_State* state)
 			   strcmp(pos, "centralized") == 0 ||
 			   strcmp(pos, "centre") == 0)))
 		{
-			/* unknown position */
-			ctx->api->pushinteger(state, 0);
+			// unknown position
+			ctx->api->pushinteger(state, -1);
 			return 1;
 		}
 		options.pos_type = WINDOWPOS_CENTRALIZED;
@@ -4300,11 +4496,11 @@ static int api_window(lua_State* state)
 		options.pos_type = WINDOWPOS_CENTRALIZED;
 	}
 	else {
-		ctx->api->pushinteger(state, 0);
+		ctx->api->pushinteger(state, -1);
 		return 1;
 	}
 
-	/* build content */
+	// build content
 	editor->window = window_new(&options);
 	editor->has_window = 1;
 
@@ -4314,7 +4510,7 @@ static int api_window(lua_State* state)
 		lua_window_fill_content(&editor->window.content, text);
 	}
 	else if (content_type == 5 /* table */) {
-		/* iterate integer keys 1..n */
+		// iterate integer keys 1..n
 		for (long long i = 1; i < 1000000; i++) {
 			ctx->api->rawgeti(state, 2, i);
 			int t = ctx->api->type(state, -1);
@@ -4331,25 +4527,25 @@ static int api_window(lua_State* state)
 		}
 	}
 	else if (content_type == 0 || content_type == -1) {
-		/* empty content is allowed */
+		// empty content is allowed
 	}
 	else {
 		editor_close_window(editor);
-		ctx->api->pushinteger(state, 0);
+		ctx->api->pushinteger(state, -1);
 		return 1;
 	}
 
-	/* ensure at least one line so window input code is safe */
+	// ensure at least one line so window input code is safe
 	if (editor->window.content.size == 0) {
 		u32string empty = u32string_new();
 		vector_push(&editor->window.content, &empty);
 	}
 
-	/* callback (optional) */
+	// callback (optional)
 	int cb_type = ctx->api->type(state, 3);
 	if (cb_type == 6 /* LUA_TFUNCTION */) {
 		ctx->api->pushvalue(state, 3);
-		/* LUA_REGISTRYINDEX = -1001000 */
+		// LUA_REGISTRYINDEX = -1001000
 		ctx->lua_callback_ref = ctx->api->L_ref(state, -1001000);
 		editor->window.on_select = lua_plugin_window_on_select;
 	}
@@ -4359,17 +4555,22 @@ static int api_window(lua_State* state)
 	}
 	else {
 		editor_close_window(editor);
-		ctx->api->pushinteger(state, 0);
+		ctx->api->pushinteger(state, -1);
 		return 1;
 	}
 
 	ctx->window_created = 1;
 
-	ctx->api->pushinteger(state, 1);
+	ctx->api->pushinteger(state, 0);
 	return 1;
 }
 
 
+/// @brief Set all lines dirty
+///
+/// \code
+/// set_all_lines_dirty(index: integer) -> integer
+/// \endcode
 static int api_set_all_lines_dirty(lua_State* state)
 {
 	LuaContext* ctx = context(state);
@@ -4402,6 +4603,308 @@ static int api_set_all_lines_dirty(lua_State* state)
 	return 1;
 }
 
+/// @brief Set all actual lines dirty
+///
+/// \code
+/// set_all_actual_lines_dirty() -> integer
+/// \endcode
+static int api_set_all_actual_lines_dirty(lua_State* state)
+{
+	LuaContext* ctx = context(state);
+
+	EditorFile* ef = editor_get_actual_file(ctx->editor);
+
+	if (!ef->lexer) {
+		ctx->api->pushinteger(state, -1);
+
+		return 1;
+	}
+
+	file_set_all_lines_dirty(&ef->file);
+
+	ctx->api->pushinteger(state, 0);
+
+	return 1;
+}
+
+
+/// @brief Return whether the editor has a file named @a name
+///
+/// \code
+/// has_file(name: string) -> bool
+/// \endcode
+static int api_has_file(lua_State* state)
+{
+	LuaContext* ctx = context(state);
+
+	const char* name = string_arg(ctx, state, 1);
+
+	if (!name || *name == '\0') {
+		ctx->api->pushboolean(state, 0);
+		return 1;
+	}
+
+	ssize_t index = 0;
+
+	if (editor_find_file(ctx->editor, name, &index) < 0) {
+		ctx->api->pushboolean(state, 0);
+
+		return 1;
+	}
+
+	ctx->api->pushboolean(state, index >= 0);
+
+	return 1;
+}
+
+
+static void lua_push_config(
+	lua_State* state, LuaContext* ctx, const struct config* config)
+{
+	ctx->api->createtable(state, 0, 12);
+
+	ctx->api->pushstring(state, config->shell);
+	ctx->api->setfield(state, -2, "shell");
+
+	ctx->api->pushboolean(state, config->auto_shell);
+	ctx->api->setfield(state, -2, "auto_shell");
+
+	ctx->api->pushstring(state, config->theme_path);
+	ctx->api->setfield(state, -2, "theme");
+
+	ctx->api->pushinteger(state, config->tab_size);
+	ctx->api->setfield(state, -2, "tab_size");
+
+	ctx->api->pushboolean(state, config->use_spaces);
+	ctx->api->setfield(state, -2, "use_spaces");
+
+	ctx->api->pushboolean(state, config->line_numbers);
+	ctx->api->setfield(state, -2, "line_numbers");
+
+	ctx->api->pushboolean(state, config->cursor_follow_scroll);
+	ctx->api->setfield(state, -2, "cursor_follow_scroll");
+
+	ctx->api->pushboolean(state, config->show_tabs);
+	ctx->api->setfield(state, -2, "show_tabs");
+
+	ctx->api->pushboolean(state, config->left_click_end_selection);
+	ctx->api->setfield(state, -2, "left_click_end_selection");
+
+	ctx->api->pushboolean(state, config->auto_save_quit);
+	ctx->api->setfield(state, -2, "auto_save_quit");
+
+	ctx->api->pushboolean(state, config->use_autocomplete);
+	ctx->api->setfield(state, -2, "use_autocomplete");
+
+	ctx->api->pushboolean(state, config->select_line_selects_next);
+	ctx->api->setfield(state, -2, "select_line_selects_next");
+}
+
+
+/// @brief Return the editor's config
+///
+/// \code
+/// get_config(key or nothing) -> depends
+/// \endcode
+///
+/// If no argument is passed, a table containing all
+/// settings will be returned.
+static int api_get_config(lua_State* state)
+{
+	LuaContext* ctx = context(state);
+
+	const struct config* config = &ctx->editor->config;
+
+	if (ctx->api->gettop(state) == 0) {
+		lua_push_config(state, ctx, config);
+
+		return 1;
+	}
+
+	const char* key = string_arg(ctx, state, 1);
+
+	if (!key || *key == '\0') {
+		ctx->api->pushnil(state);
+
+		return 1;
+	}
+
+	if (strcmp(key, "shell") == 0) {
+		ctx->api->pushstring(state, config->shell);
+	}
+
+	else if (strcmp(key, "auto_shell") == 0) {
+		ctx->api->pushboolean(state, config->auto_shell);
+	}
+
+	else if (strcmp(key, "theme") == 0) {
+		ctx->api->pushstring(state, config->theme_path);
+	}
+
+	else if (strcmp(key, "tab_size") == 0) {
+		ctx->api->pushinteger(state, config->tab_size);
+	}
+
+	else if (strcmp(key, "use_spaces") == 0) {
+		ctx->api->pushboolean(state, config->use_spaces);
+	}
+
+	else if (strcmp(key, "line_numbers") == 0) {
+		ctx->api->pushboolean(state, config->line_numbers);
+	}
+
+	else if (strcmp(key, "cursor_follow_scroll") == 0) {
+		ctx->api->pushboolean(state, config->cursor_follow_scroll);
+	}
+
+	else if (strcmp(key, "show_tabs") == 0) {
+		ctx->api->pushboolean(state, config->show_tabs);
+	}
+
+	else if (strcmp(key, "left_click_end_selection") == 0) {
+		ctx->api->pushboolean(
+			state, config->left_click_end_selection);
+	}
+
+	else if (strcmp(key, "auto_save_quit") == 0) {
+		ctx->api->pushboolean(state, config->auto_save_quit);
+	}
+
+	else if (strcmp(key, "use_autocomplete") == 0) {
+		ctx->api->pushboolean(state, config->use_autocomplete);
+	}
+
+	else if (strcmp(key, "select_line_selects_next") == 0) {
+		ctx->api->pushboolean(
+			state, config->select_line_selects_next);
+	}
+
+	else {
+		ctx->api->pushnil(state);
+	}
+
+	return 1;
+}
+
+
+/// @brief Set a specific editor's config
+///
+/// \code
+/// set_config(config: string, value: depends) -> integer
+/// \endcode
+static int api_set_config(lua_State* state)
+{
+	LuaContext* ctx = context(state);
+
+	const char* key = string_arg(ctx, state, 1);
+
+	if (!key || *key == '\0') {
+		ctx->api->pushinteger(state, -1);
+		return 1;
+	}
+
+	struct config* config = &ctx->editor->config;
+
+	if (strcmp(key, "shell") == 0) {
+		const char* value = string_arg(ctx, state, 2);
+
+		if (!value || *value == '\0') {
+			ctx->api->pushinteger(state, -1);
+			return 1;
+		}
+
+		snprintf(config->shell, sizeof(config->shell), "%s", value);
+		config->auto_shell = 0;
+	}
+
+	else if (strcmp(key, "theme") == 0) {
+		const char* value = string_arg(ctx, state, 2);
+
+		if (!value || *value == '\0') {
+			ctx->api->pushinteger(state, -1);
+			return 1;
+		}
+
+		char tmp[PATH_MAX_LENGTH];
+
+		snprintf(tmp, sizeof(tmp), "%s", value);
+
+		if (config_load_specific_theme(config, tmp) < 0) {
+			ctx->api->pushinteger(state, -1);
+
+			return 1;
+		}
+	}
+
+	else if (strcmp(key, "tab_size") == 0) {
+		int valid = 0;
+		long long value = integer_arg(ctx, state, 2, &valid);
+
+		if (!valid || value <= 0) {
+			ctx->api->pushinteger(state, -1);
+			return 1;
+		}
+
+		config->tab_size = value;
+	}
+
+	else if (strcmp(key, "use_spaces") == 0) {
+		int value = boolean_arg(ctx, state, 2);
+
+		config->use_spaces = value;
+	}
+
+	else if (strcmp(key, "line_numbers") == 0) {
+		int value = boolean_arg(ctx, state, 2);
+
+		config->line_numbers = value;
+	}
+
+	else if (strcmp(key, "cursor_follow_scroll") == 0) {
+		int value = boolean_arg(ctx, state, 2);
+
+		config->cursor_follow_scroll = value;
+	}
+
+	else if (strcmp(key, "show_tabs") == 0) {
+		int value = boolean_arg(ctx, state, 2);
+
+		config->show_tabs = value;
+	}
+
+	else if (strcmp(key, "left_click_end_selection") == 0) {
+		int value = boolean_arg(ctx, state, 2);
+
+		config->left_click_end_selection = value;
+	}
+
+	else if (strcmp(key, "auto_save_quit") == 0) {
+		int value = boolean_arg(ctx, state, 2);
+
+		config->auto_save_quit = value;
+	}
+
+	else if (strcmp(key, "use_autocomplete") == 0) {
+		int value = boolean_arg(ctx, state, 2);
+
+		config->use_autocomplete = value;
+	}
+
+	else if (strcmp(key, "select_line_selects_next") == 0) {
+		int value = boolean_arg(ctx, state, 2);
+
+		config->select_line_selects_next = value;
+	}
+
+	else {
+		ctx->api->pushinteger(state, -1);
+
+		return 1;
+	}
+
+	ctx->api->pushinteger(state, 0);
+	return 1;
+}
 
 /// @brief Register a C function
 ///
@@ -4659,8 +5162,8 @@ static int lua_plugin_run_impl(
 		&api,
 		state,
 		ctx,
-		"toggle_actual_use_spaces",
-		api_toggle_actual_use_spaces);
+		"set_actual_use_spaces",
+		api_set_actual_use_spaces);
 	add_function(&api, state, ctx, "has_lexer", api_has_lexer);
 	add_function(
 		&api, state, ctx, "actual_has_lexer", api_actual_has_lexer);
@@ -4710,7 +5213,19 @@ static int lua_plugin_run_impl(
 		ctx,
 		"set_all_lines_dirty",
 		api_set_all_lines_dirty);
+	add_function(
+		&api,
+		state,
+		ctx,
+		"set_all_actual_lines_dirty",
+		api_set_all_actual_lines_dirty);
 	add_function(&api, state, ctx, "gutter_width", api_gutter_width);
+	add_function(
+		&api,
+		state,
+		ctx,
+		"actual_gutter_width",
+		api_actual_gutter_width);
 	add_function(&api, state, ctx, "get_indent", api_get_indent);
 	add_function(&api, state, ctx, "set_name", api_set_name);
 	add_function(
@@ -4718,6 +5233,9 @@ static int lua_plugin_run_impl(
 	add_function(&api, state, ctx, "window", api_window);
 	add_function(&api, state, ctx, "has_window", api_has_window);
 	add_function(&api, state, ctx, "close_window", api_close_window);
+	add_function(&api, state, ctx, "has_file", api_has_file);
+	add_function(&api, state, ctx, "get_config", api_get_config);
+	add_function(&api, state, ctx, "set_config", api_set_config);
 
 	api.setglobal(state, "nyt");
 

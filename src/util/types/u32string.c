@@ -275,10 +275,12 @@ void u32string_set_indent(
 		new_text[tabs + j] = U' ';
 	}
 
-	memcpy(
-		new_text + prefix,
-		u32string_into_ptr_const(string) + i,
-		(size - i) * sizeof(*new_text));
+	if (u32string_into_ptr_const(string)) {
+		memcpy(
+			new_text + prefix,
+			u32string_into_ptr_const(string) + i,
+			(size - i) * sizeof(*new_text));
+	}
 
 	u32string_replace_text_raw(string, new_text, new_size);
 }

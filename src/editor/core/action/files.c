@@ -49,7 +49,7 @@ static void clean(Editor* editor)
 ///
 /// Returns silently if index = Editor::actual_file_index
 int editor_change_actual_file(
-	Editor* editor, size_t index, Result* result, int show_error)
+	Editor* editor, size_t index, Result* result)
 {
 	result_ok(result);
 	size_t files = editor->files.size;
@@ -103,12 +103,6 @@ int editor_change_actual_file(
 					result_reason(result));
 			}
 
-			if (show_error && result) {
-				prompt_init(
-					&editor->status_bar,
-					result_reason(result),
-					PT_INFO);
-			}
 
 			return ret;
 		}
@@ -145,8 +139,7 @@ int editor_change_actual_file(
 
 /// @details Just calls @b editor_change_actual_file
 /// passing Editor::actual_file_index + 1
-int editor_change_next_file(
-	Editor* editor, Result* result, int show_error)
+int editor_change_next_file(Editor* editor, Result* result)
 {
 	if (editor->files.size <= 1) {
 		result_ok(result);
@@ -163,15 +156,13 @@ int editor_change_next_file(
 		index++;
 	}
 
-	return editor_change_actual_file(
-		editor, index, result, show_error);
+	return editor_change_actual_file(editor, index, result);
 }
 
 
 /// @details Just calls @b editor_change_actual_file
 /// passing Editor::actual_file_index - 1
-int editor_change_prev_file(
-	Editor* editor, Result* result, int show_error)
+int editor_change_prev_file(Editor* editor, Result* result)
 {
 	if (editor->files.size <= 1) {
 		result_ok(result);
@@ -188,8 +179,7 @@ int editor_change_prev_file(
 		index--;
 	}
 
-	return editor_change_actual_file(
-		editor, index, result, show_error);
+	return editor_change_actual_file(editor, index, result);
 }
 
 
@@ -204,11 +194,7 @@ int editor_change_prev_file(
 /// This function does not try to associate a new
 /// language plugin to the file
 int editor_set_file_name(
-	Editor* editor,
-	const char* name,
-	size_t index,
-	Result* result,
-	int show_error)
+	Editor* editor, const char* name, size_t index, Result* result)
 {
 	result_ok(result);
 
@@ -218,10 +204,6 @@ int editor_set_file_name(
 			ERROR_INVALID_ARGUMENT,
 			"editor_set_file_name: name is NULL or empty");
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, result_reason(result), PT_INFO);
-		}
 
 		return EIE_NOT_FATAL_ERROR;
 	}
@@ -232,10 +214,6 @@ int editor_set_file_name(
 			ERROR_INDEX_OUT_OF_BOUNDS,
 			"editor_set_file_name: index out of bounds");
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, result_reason(result), PT_INFO);
-		}
 
 		return EIE_NOT_FATAL_ERROR;
 	}
@@ -248,10 +226,6 @@ int editor_set_file_name(
 			saved_errno == ENOMEM ? ERROR_MALLOC
 								  : ERROR_INVALID_ARGUMENT,
 			strerror(saved_errno));
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, result_reason(result), PT_INFO);
-		}
 		return EIE_NOT_FATAL_ERROR;
 	}
 
@@ -264,10 +238,6 @@ int editor_set_file_name(
 			saved_errno == ENOMEM ? ERROR_MALLOC
 								  : ERROR_INVALID_ARGUMENT,
 			strerror(saved_errno));
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, result_reason(result), PT_INFO);
-		}
 		return EIE_NOT_FATAL_ERROR;
 	}
 
@@ -278,10 +248,6 @@ int editor_set_file_name(
 			ERROR_INVALID_ARGUMENT,
 			"editor_set_file_name: name is already opened");
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, result_reason(result), PT_INFO);
-		}
 
 		return EIE_NOT_FATAL_ERROR;
 	}
@@ -303,12 +269,6 @@ int editor_set_file_name(
 			result_set_error(
 				result, ERROR_FILE_HANDLE, strerror(saved_errno));
 
-			if (show_error && result) {
-				prompt_init(
-					&editor->status_bar,
-					result_reason(result),
-					PT_INFO);
-			}
 
 			return EIE_NOT_FATAL_ERROR;
 		}
@@ -334,7 +294,7 @@ int editor_set_file_name(
 /// depends on the Editor::actual_file_index when this
 /// function was called
 int editor_create_new_file(
-	Editor* editor, int readonly, Result* result, int show_error)
+	Editor* editor, int readonly, Result* result)
 {
 	result_ok(result);
 	EditorFileOptions options = {
@@ -357,10 +317,6 @@ int editor_create_new_file(
 				result_reason(result));
 		}
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, result_reason(result), PT_INFO);
-		}
 
 		return ret;
 	}
@@ -382,8 +338,7 @@ int editor_create_new_file(
 
 		editor_files_insert(editor, index + 1, &new_file);
 
-		ret = editor_change_actual_file(
-			editor, index + 1, result, show_error);
+		ret = editor_change_actual_file(editor, index + 1, result);
 
 		if (ret < 0) {
 			return ret;
@@ -411,8 +366,7 @@ int editor_create_internal_file(
 	Editor* editor,
 	const char* name,
 	Clipboard* content,
-	Result* result,
-	int show_error)
+	Result* result)
 {
 	result_ok(result);
 
@@ -452,8 +406,7 @@ int editor_create_internal_file(
 
 	int readonly = (content) ? 1 : 0;
 
-	int ret =
-		editor_create_new_file(editor, readonly, result, show_error);
+	int ret = editor_create_new_file(editor, readonly, result);
 
 	if (ret < 0) {
 		file_name_free(&prepared_name);
@@ -476,12 +429,6 @@ int editor_create_internal_file(
 					result_reason(result));
 			}
 
-			if (show_error && result) {
-				prompt_init(
-					&editor->status_bar,
-					result_reason(result),
-					PT_INFO);
-			}
 
 			return ret;
 		}
@@ -513,11 +460,7 @@ int editor_create_internal_file(
 
 
 int editor_open_file(
-	Editor* editor,
-	const char* path,
-	int readonly,
-	Result* result,
-	int show_error)
+	Editor* editor, const char* path, int readonly, Result* result)
 {
 	result_ok(result);
 	ssize_t index;
@@ -528,16 +471,11 @@ int editor_open_file(
 			saved_errno == ENOMEM ? ERROR_MALLOC
 								  : ERROR_INVALID_ARGUMENT,
 			strerror(saved_errno));
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, result_reason(result), PT_INFO);
-		}
 		return EIE_NOT_FATAL_ERROR;
 	}
 
 	if (index >= 0) {
-		(void)editor_change_actual_file(
-			editor, index, result, show_error);
+		(void)editor_change_actual_file(editor, index, result);
 
 		return EIE_NOT_AN_ERROR;
 	}
@@ -571,10 +509,6 @@ int editor_open_file(
 				result_reason(result));
 		}
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, result_reason(result), PT_INFO);
-		}
 
 		return ret;
 	}
@@ -582,7 +516,7 @@ int editor_open_file(
 	editor_files_insert(editor, editor->actual_file_index + 1, &ef);
 
 	ret = editor_change_actual_file(
-		editor, editor->actual_file_index + 1, result, show_error);
+		editor, editor->actual_file_index + 1, result);
 
 	return ret;
 }
@@ -610,11 +544,7 @@ int editor_open_file(
 /// @b editor_change_prev_file is implemented and the
 /// existence of prototypes
 static int close_file_impl(
-	Editor* editor,
-	size_t index,
-	Result* result,
-	int show_error,
-	int force)
+	Editor* editor, size_t index, Result* result, int force)
 {
 	result_ok(result);
 
@@ -625,10 +555,6 @@ static int close_file_impl(
 			"editor_close_file: file index "
 			"is outside the editor");
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, result_reason(result), PT_INFO);
-		}
 
 		return EIE_NOT_FATAL_ERROR;
 	}
@@ -668,13 +594,6 @@ static int close_file_impl(
 			ERROR_FILE_HANDLE,
 			"editor_close_file: file has unsaved changes");
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar,
-				PROMPT_FILE_UNSAVED_CHANGES,
-				PT_INFO);
-		}
-
 		editor->status_bar.invert_color = 1;
 		return EIE_NOT_FATAL_ERROR;
 	}
@@ -682,7 +601,7 @@ static int close_file_impl(
 	int closing_actual = index == editor->actual_file_index;
 
 	if (closing_actual && editor->files.size > 1) {
-		int ret = editor_change_prev_file(editor, result, show_error);
+		int ret = editor_change_prev_file(editor, result);
 		if (ret < 0) {
 			return ret;
 		}
@@ -693,8 +612,7 @@ static int close_file_impl(
 	editor_files_remove_at(editor, index);
 
 	if (editor->files.size == 0) {
-		int ret =
-			editor_create_new_file(editor, 0, result, show_error);
+		int ret = editor_create_new_file(editor, 0, result);
 
 		if (ret < 0) {
 			return ret;
@@ -710,15 +628,14 @@ static int close_file_impl(
 }
 
 int editor_close_file_forced(
-	Editor* editor, size_t index, Result* result, int show_error)
+	Editor* editor, size_t index, Result* result)
 {
-	return close_file_impl(editor, index, result, show_error, 1);
+	return close_file_impl(editor, index, result, 1);
 }
 
-int editor_close_file(
-	Editor* editor, size_t index, Result* result, int show_error)
+int editor_close_file(Editor* editor, size_t index, Result* result)
 {
-	return close_file_impl(editor, index, result, show_error, 0);
+	return close_file_impl(editor, index, result, 0);
 }
 
 
@@ -818,8 +735,7 @@ void editor_handle_attrib_changed(Editor* editor)
 /// will detect this and send us an event.
 ///
 /// It may return any error of @b file_save
-int editor_save_file(
-	Editor* editor, size_t index, Result* result, int show_error)
+int editor_save_file(Editor* editor, size_t index, Result* result)
 {
 	result_ok(result);
 
@@ -859,11 +775,6 @@ int editor_save_file(
 				"editor_save_file: tried to save a internal file");
 		}
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, PROMPT_INTERNAL, PT_INFO);
-		}
-
 		return EIE_NOT_FATAL_ERROR;
 	}
 
@@ -879,10 +790,6 @@ int editor_save_file(
 				"editor_save_file: tried to save a readonly file");
 		}
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, PROMPT_READONLY, PT_INFO);
-		}
 
 		return EIE_NOT_FATAL_ERROR;
 	}
@@ -893,26 +800,12 @@ int editor_save_file(
 			ERROR_FILE_UNNAMED,
 			"editor_save_file: file has no name");
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, PROMPT_FILE_UNTITLED, PT_INFO);
-		}
-
-		if (show_error && result) {
-			editor->status_bar.invert_color = 1;
-		}
-
 		return EIE_NOT_FATAL_ERROR;
 	}
 
 	int ret = file_save(&ef->file, result);
 
 	if (ret < 0) {
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, result_reason(result), PT_INFO);
-		}
-
 		return ret;
 	}
 
@@ -971,7 +864,7 @@ static int save_valid_files(Editor* editor)
 		}
 
 		if (ef->file.dirty && ef->file.filename) {
-			int ret = editor_save_file(editor, i, NULL, 0);
+			int ret = editor_save_file(editor, i, NULL);
 
 			if (ret < 0) {
 				return ret;
@@ -1123,7 +1016,7 @@ static int handle_dirty_files(Editor* editor)
 ///
 /// - handle_dirty_files
 /// - save_valid_files
-int editor_quit(Editor* editor, Result* result, int show_error)
+int editor_quit(Editor* editor, Result* result)
 {
 	result_ok(result);
 	reset_color();
@@ -1149,12 +1042,6 @@ int editor_quit(Editor* editor, Result* result, int show_error)
 				ERROR_FILE_HANDLE,
 				"editor_quit: could not save files");
 
-			if (show_error && result) {
-				prompt_init(
-					&editor->status_bar,
-					result_reason(result),
-					PT_INFO);
-			}
 
 			return 1;
 		}
@@ -1168,8 +1055,7 @@ int editor_quit(Editor* editor, Result* result, int show_error)
 }
 
 
-int editor_open_config_file(
-	Editor* editor, Result* result, int show_error)
+int editor_open_config_file(Editor* editor, Result* result)
 {
 	result_ok(result);
 	char path[PATH_MAX_LENGTH];
@@ -1180,12 +1066,8 @@ int editor_open_config_file(
 			ERROR_CONFIG,
 			"editor_open_config_file: failed to determine config "
 			"path");
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, result_reason(result), PT_INFO);
-		}
 		return EIE_FATAL_ERROR;
 	}
 
-	return editor_open_file(editor, path, 0, result, show_error);
+	return editor_open_file(editor, path, 0, result);
 }

@@ -59,6 +59,8 @@ if handle then
     end
 
     handle:close()
+else
+	return
 end
 
 if #functions == 0 then

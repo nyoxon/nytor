@@ -188,6 +188,16 @@ static void render_utf(
 	uint32_t u32buf[RENDER_BUFFER_SIZE];
 	size_t codepoints = 0;
 
+	EditorFile* ef_render = editor_get_actual_file(editor);
+	int can_tokenize = 0;
+	if (ef_render && ef_render->lexer && ef_render->tokenized &&
+		!ef_render->file.has_dirty_line)
+	{
+		editor_file_prepare_tokenize_range(
+			ef_render, editor->view.row_offset);
+		can_tokenize = 1;
+	}
+
 	for (size_t y = 0; y < screen_rows; y++) {
 		size_t file_row = y + editor->view.row_offset;
 		last_line = file_row;
@@ -249,7 +259,19 @@ static void render_utf(
 		}
 
 		EditorFile* ef = editor_get_actual_file(editor);
-		Vector* tokens = editor_file_get_line_tokens(ef, file_row);
+		struct token line_tokens[MAX_LINE_TOKENS];
+		size_t line_ntokens = 0;
+		int line_has_tokens = 0;
+		if (can_tokenize && ef && ef->lexer &&
+			!u32string_is_empty(line))
+		{
+			line_has_tokens = editor_file_tokenize_line_prepared(
+				ef,
+				file_row,
+				line_tokens,
+				MAX_LINE_TOKENS,
+				&line_ntokens);
+		}
 
 
 		size_t current = 0;
@@ -320,27 +342,20 @@ static void render_utf(
 			}
 
 			// checks if x is in a token
-			else if (tokens && tokens->size > 0) {
-				size_t ntokens = tokens->size;
-				struct token* token = vector_get(tokens, current);
+			else if (line_has_tokens && line_ntokens > 0) {
+				struct token* token = &line_tokens[current];
 
-				while (current + 1 < ntokens && x >= token->end) {
+				while (current + 1 < line_ntokens && x >= token->end)
+				{
 					current++;
-					token = vector_get(tokens, current);
+					token = &line_tokens[current];
 				}
 
-				if (current < ntokens && x >= token->begin &&
+				if (current < line_ntokens && x >= token->begin &&
 					x < token->end)
 				{
 					hl = token->highlight;
 				}
-
-				// log_write(
-				// 	&editor->log, "%zu:%zu -> [%zu,%zu] %d",
-				// 	y + 1, x,
-				// 	token->begin,
-				// 	token->end,
-				// 	hl);
 			}
 
 			// apply_style is only called if

@@ -1,5 +1,5 @@
 PORTNAME=	nyt
-DISTVERSION=	1.3.1
+DISTVERSION=	1.4.0
 CATEGORIES=	editors
 
 MAINTAINER=	nyoxon@duck.com

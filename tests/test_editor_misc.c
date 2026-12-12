@@ -100,22 +100,22 @@ int test_editor_misc(void) {
 	struct config prompt_config;
 	config_default(&prompt_config);
 	prompt_init(&prompt, PROMPT_FIND, PT_INTERACTIVE);
-	prompt_handle_normal_input(&prompt, (struct normal_key){'c', 0},
+	prompt_handle_normal_input(&prompt, &(struct normal_key){'c', 0},
 		prompt_config.keybinds);
-	prompt_handle_normal_input(&prompt, (struct normal_key){'a', 0},
+	prompt_handle_normal_input(&prompt, &(struct normal_key){'a', 0},
 		prompt_config.keybinds);
-	prompt_handle_normal_input(&prompt, (struct normal_key){'t', 0},
+	prompt_handle_normal_input(&prompt, &(struct normal_key){'t', 0},
 		prompt_config.keybinds);
 	CHECK(prompt.cursor.pos.x == 3);
-	prompt_handle_normal_input(&prompt, (struct normal_key){ARROW_LEFT, 0},
+	prompt_handle_normal_input(&prompt, &(struct normal_key){ARROW_LEFT, 0},
 		prompt_config.keybinds);
-	prompt_handle_normal_input(&prompt, (struct normal_key){'r', 0},
+	prompt_handle_normal_input(&prompt, &(struct normal_key){'r', 0},
 		prompt_config.keybinds);
 	char* prompt_text = NULL;
 	CHECK(prompt_buf_to_u8string(&prompt, &prompt_text) == 0);
 	CHECK(strcmp(prompt_text, "cart") == 0);
 	free(prompt_text);
-	prompt_handle_normal_input(&prompt, (struct normal_key){127, 0},
+	prompt_handle_normal_input(&prompt, &(struct normal_key){127, 0},
 		prompt_config.keybinds);
 	CHECK(u32string_equalu8(&prompt.buf, "cat"));
 
@@ -128,7 +128,7 @@ int test_editor_misc(void) {
 		const char* text = "abcdef";
 		for (const char* c = text; *c; c++) {
 			prompt_handle_normal_input(
-				&p, (struct normal_key){(uint32_t)(unsigned char)*c, 0},
+				&p, &(struct normal_key){(uint32_t)(unsigned char)*c, 0},
 				prompt_config.keybinds);
 		}
 		CHECK(p.cursor.pos.x == 6);
@@ -138,21 +138,21 @@ int test_editor_misc(void) {
 		CHECK(p.view.col_offset <= p.cursor.pos.x + 1);
 
 		prompt_handle_normal_input(
-			&p, (struct normal_key){ARROW_LEFT, 0}, prompt_config.keybinds);
+			&p, &(struct normal_key){ARROW_LEFT, 0}, prompt_config.keybinds);
 		prompt_handle_normal_input(
-			&p, (struct normal_key){ARROW_LEFT, 0}, prompt_config.keybinds);
+			&p, &(struct normal_key){ARROW_LEFT, 0}, prompt_config.keybinds);
 		CHECK(p.cursor.pos.x == 4);
 
 		prompt_handle_normal_input(
 			&p,
-			(struct normal_key){'Z', 0},
+			&(struct normal_key){'Z', 0},
 			prompt_config.keybinds);
 		CHECK(p.cursor.pos.x == 5);
 		CHECK(u32string_equalu8(&p.buf, "abcdZef"));
 
 		/* move to beginning should reset/bring offset to cursor */
 		prompt_handle_normal_input(
-			&p, prompt_config.keybinds[ACTION_MOVE_START_LINE],
+			&p, &prompt_config.keybinds[ACTION_MOVE_START_LINE],
 			prompt_config.keybinds);
 		CHECK(p.cursor.pos.x == 0);
 		CHECK(p.view.col_offset == 0);
@@ -176,13 +176,18 @@ int test_editor_misc(void) {
 	u32string_free(&empty_command);
 	u32string invalid_command = u32string_from("not-a-real-command");
 	CHECK(editor_handle_cmd(&editor, &invalid_command) == 0);
-	CHECK(prompt_has_label(&editor.status_bar, PROMPT_INVALID_COMMAND));
+	CHECK(u32string_equalu8(
+		&editor.status_bar.label,
+		"invalid command: \"not-a-real-command\". use \"help\" to list commands"));
 	u32string_free(&invalid_command);
 	u32string_free(&editor.status_bar.label);
 	u32string_free(&editor.status_bar.buf);
 	CHECK(COMMANDS_COUNT > 0);
 	for (size_t i = 0; i < COMMANDS_COUNT; i++) {
-		CHECK(COMMANDS[i].name != NULL && COMMANDS[i].description != NULL);
+		CHECK(COMMANDS[i].name != NULL);
+		CHECK(COMMANDS[i].usage != NULL);
+		CHECK(COMMANDS[i].summary != NULL);
+		CHECK(COMMANDS[i].details != NULL);
 	}
 	return 0;
 }

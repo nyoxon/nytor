@@ -583,7 +583,7 @@ void editor_operation_linemove(Editor* editor, Operation* op)
 
 /// --- UNDO AND REDO
 
-int editor_undo(Editor* editor, Result* result, int show_error)
+int editor_undo(Editor* editor, Result* result)
 {
 	result_ok(result);
 	if (editor_get_actual_file(editor)->readonly) {
@@ -591,10 +591,6 @@ int editor_undo(Editor* editor, Result* result, int show_error)
 			result,
 			ERROR_FILE_READ_ONLY,
 			"editor_undo: file is read-only");
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, PROMPT_READONLY, PT_INFO);
-		}
 
 		return EIE_NOT_FATAL_ERROR;
 	}
@@ -689,7 +685,7 @@ int editor_undo(Editor* editor, Result* result, int show_error)
 	return EIE_OK;
 }
 
-int editor_redo(Editor* editor, Result* result, int show_error)
+int editor_redo(Editor* editor, Result* result)
 {
 	result_ok(result);
 	if (editor_get_actual_file(editor)->readonly) {
@@ -697,10 +693,6 @@ int editor_redo(Editor* editor, Result* result, int show_error)
 			result,
 			ERROR_FILE_READ_ONLY,
 			"editor_redo: file is read-only");
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, PROMPT_READONLY, PT_INFO);
-		}
 
 		return EIE_NOT_FATAL_ERROR;
 	}

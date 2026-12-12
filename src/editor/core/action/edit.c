@@ -47,8 +47,7 @@ try_merge_operation(Editor* editor, Operation* op, IsWordChar is_word)
 /// undo/redo stack. In the process, it also needs
 /// to check whether it's possible to merge the operation
 /// with the one at the top of the stack.
-int editor_insert_char(
-	Editor* editor, uint32_t c, Result* result, int show_error)
+int editor_insert_char(Editor* editor, uint32_t c, Result* result)
 {
 	result_ok(result);
 
@@ -58,10 +57,6 @@ int editor_insert_char(
 			ERROR_FILE_READ_ONLY,
 			"editor_insert_char: file is read-only");
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, PROMPT_READONLY, PT_INFO);
-		}
 
 		return EIE_NOT_FATAL_ERROR;
 	}
@@ -77,10 +72,6 @@ int editor_insert_char(
 			ERROR_FILE_HANDLE,
 			"editor_insert_char: failed to insert character");
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, result_reason(result), PT_INFO);
-		}
 
 		return ret;
 	}
@@ -111,7 +102,7 @@ int editor_insert_char(
 ///
 /// If File::use_spaces is true, inserts File::tab_size spaces,
 /// otherwise, add a single tab character.
-int editor_insert_tab(Editor* editor, Result* result, int show_error)
+int editor_insert_tab(Editor* editor, Result* result)
 {
 	result_ok(result);
 
@@ -121,10 +112,6 @@ int editor_insert_tab(Editor* editor, Result* result, int show_error)
 			ERROR_FILE_READ_ONLY,
 			"editor_insert_tab: file is read-only");
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, PROMPT_READONLY, PT_INFO);
-		}
 
 		return EIE_NOT_FATAL_ERROR;
 	}
@@ -618,10 +605,7 @@ static int is_between_delimiter_with_auto_indent(
 ///
 /// LOL
 int editor_insert_newline(
-	Editor* editor,
-	int ignore_autoindent,
-	Result* result,
-	int show_error)
+	Editor* editor, int ignore_autoindent, Result* result)
 {
 	result_ok(result);
 
@@ -631,10 +615,6 @@ int editor_insert_newline(
 			ERROR_FILE_READ_ONLY,
 			"editor_insert_newline: file is read-only");
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, PROMPT_READONLY, PT_INFO);
-		}
 
 		return EIE_NOT_FATAL_ERROR;
 	}
@@ -654,12 +634,6 @@ int editor_insert_newline(
 				"editor_insert_newline: "
 				"failed to insert newline");
 
-			if (show_error && result) {
-				prompt_init(
-					&editor->status_bar,
-					result_reason(result),
-					PT_INFO);
-			}
 
 			return ret;
 		}
@@ -701,10 +675,6 @@ int editor_insert_newline(
 			result,
 			ERROR_FILE_HANDLE,
 			"editor_insert_newline: failed to insert newline");
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, result_reason(result), PT_INFO);
-		}
 		return ret;
 	}
 
@@ -744,6 +714,7 @@ int editor_insert_newline(
 /// @return Negative indicates failure
 static int delete_selection(Editor* editor, Result* result)
 {
+	result_ok(result);
 	if (editor->selecting) {
 		editor->selecting = 0;
 	}
@@ -814,6 +785,7 @@ static int delete_selection(Editor* editor, Result* result)
 /// to 1
 static int delete_delimiter_pair(Editor* editor, Result* result)
 {
+	result_ok(result);
 	int ret = EIE_OK;
 	Position cursor_insert = editor->cursor.pos;
 
@@ -879,6 +851,7 @@ static int delete_delimiter_pair(Editor* editor, Result* result)
 /// @note Mergeable operation
 static int delete_single_char(Editor* editor, Result* result)
 {
+	result_ok(result);
 	int ret = EIE_OK;
 	Position cursor_insert = editor->cursor.pos;
 
@@ -904,8 +877,9 @@ static int delete_single_char(Editor* editor, Result* result)
 			(Position){start_x + 1, editor->cursor.pos.y});
 		if (ret < 0) {
 			u32string_free(&text);
-			result_set_reason(
+			result_set_error(
 				result,
+				ERROR_FILE_HANDLE,
 				"delete_single_char: failed to delete the char");
 			return ret;
 		}
@@ -940,6 +914,7 @@ static int delete_single_char(Editor* editor, Result* result)
 /// @return Negative indicates failure
 int delete_newline(Editor* editor, Result* result)
 {
+	result_ok(result);
 	int ret = EIE_OK;
 	Position cursor_insert = editor->cursor.pos;
 
@@ -1027,8 +1002,7 @@ int editor_delete_char_or_selection(
 	Editor* editor,
 	char prev, // used only if !editor->sel.active
 	char current,
-	Result* result,
-	int show_error)
+	Result* result)
 {
 	result_ok(result);
 
@@ -1039,10 +1013,6 @@ int editor_delete_char_or_selection(
 			"editor_delete_char_or_selection: "
 			"file is read-only");
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, PROMPT_READONLY, PT_INFO);
-		}
 
 		return EIE_NOT_FATAL_ERROR;
 	}
@@ -1078,11 +1048,6 @@ int editor_delete_char_or_selection(
 	}
 
 	if (ret < 0) {
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, result_reason(result), PT_INFO);
-		}
-
 		return ret;
 	}
 
@@ -1095,8 +1060,7 @@ int editor_delete_char_or_selection(
 }
 
 
-int editor_del_from_cursor_left(
-	Editor* editor, Result* result, int show_error)
+int editor_del_from_cursor_left(Editor* editor, Result* result)
 {
 	result_ok(result);
 
@@ -1106,10 +1070,6 @@ int editor_del_from_cursor_left(
 			ERROR_FILE_READ_ONLY,
 			"editor_del_from_cursor_left: file is read-only");
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, PROMPT_READONLY, PT_INFO);
-		}
 
 		return EIE_NOT_FATAL_ERROR;
 	}
@@ -1138,8 +1098,7 @@ int editor_del_from_cursor_left(
 		editor,
 		'\0', // whatever
 		'\0', // whatever
-		result,
-		show_error);
+		result);
 
 	if (ret < 0) {
 		return ret;
@@ -1163,8 +1122,7 @@ int editor_del_from_cursor_left(
 }
 
 
-int editor_del_from_cursor_right(
-	Editor* editor, Result* result, int show_error)
+int editor_del_from_cursor_right(Editor* editor, Result* result)
 {
 	result_ok(result);
 
@@ -1175,10 +1133,6 @@ int editor_del_from_cursor_right(
 			"editor_del_from_cursor_right: "
 			"file is read-only");
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, PROMPT_READONLY, PT_INFO);
-		}
 
 		return EIE_NOT_FATAL_ERROR;
 	}
@@ -1208,8 +1162,7 @@ int editor_del_from_cursor_right(
 		editor,
 		'\0', // whatever
 		'\0', // whatever
-		result,
-		show_error);
+		result);
 
 	if (ret < 0) {
 		return ret;
@@ -1321,6 +1274,7 @@ static int indent_line(Editor* editor, size_t y, Result* result)
 /// @note Change the current selection
 static int indent_selection(Editor* editor, Result* result)
 {
+	result_ok(result);
 	int ret = EIE_OK;
 	Position cursor_remove = editor->cursor.pos;
 
@@ -1365,8 +1319,7 @@ static int indent_selection(Editor* editor, Result* result)
 }
 
 
-int editor_indent_selection_or_line(
-	Editor* editor, Result* result, int show_error)
+int editor_indent_selection_or_line(Editor* editor, Result* result)
 {
 	result_ok(result);
 
@@ -1377,10 +1330,6 @@ int editor_indent_selection_or_line(
 			"editor_indent_selection_or_line: "
 			"file is read-only");
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, PROMPT_READONLY, PT_INFO);
-		}
 
 		return EIE_NOT_FATAL_ERROR;
 	}
@@ -1396,11 +1345,6 @@ int editor_indent_selection_or_line(
 	}
 
 	if (ret < 0) {
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, result_reason(result), PT_INFO);
-		}
-
 		return ret;
 	}
 
@@ -1446,6 +1390,7 @@ static size_t subtract_clamped(size_t value, size_t amount)
 /// @note Change the current selection
 static int unindent_line(Editor* editor, size_t y, Result* result)
 {
+	result_ok(result);
 	if (y > file_num_lines(&editor_get_actual_file(editor)->file) - 1)
 	{
 		result_set_error(
@@ -1479,7 +1424,7 @@ static int unindent_line(Editor* editor, size_t y, Result* result)
 	}
 
 	if (ret == EIE_NOT_AN_ERROR) {
-		return 0;
+		return EIE_NOT_AN_ERROR;
 	}
 
 	if (editor->cursor.pos.y == y) {
@@ -1533,6 +1478,7 @@ static int unindent_line(Editor* editor, size_t y, Result* result)
 /// @note Change the current selection
 static int unindent_selection(Editor* editor, Result* result)
 {
+	result_ok(result);
 	int ret = EIE_OK;
 	Position cursor_insert = editor->cursor.pos;
 
@@ -1589,8 +1535,7 @@ static int unindent_selection(Editor* editor, Result* result)
 }
 
 
-int editor_unindent_selection_or_line(
-	Editor* editor, Result* result, int show_error)
+int editor_unindent_selection_or_line(Editor* editor, Result* result)
 {
 	result_ok(result);
 
@@ -1600,10 +1545,6 @@ int editor_unindent_selection_or_line(
 			ERROR_FILE_READ_ONLY,
 			"editor_unindent_selection_or_line: file is read-only");
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, PROMPT_READONLY, PT_INFO);
-		}
 
 		return EIE_NOT_FATAL_ERROR;
 	}
@@ -1621,11 +1562,6 @@ int editor_unindent_selection_or_line(
 	}
 
 	if (ret < 0) {
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, result_reason(result), PT_INFO);
-		}
-
 		return ret;
 	}
 
@@ -1639,140 +1575,10 @@ int editor_unindent_selection_or_line(
 }
 
 
-// --- APPEND AND PREPEND ---
-
-
-/// TODO: REMOVE THIS FUNCTION
-/// MOVE THIS OPERATION TO A LUA SCRIPT
-int editor_insert_pattern_at(
-	Editor* editor,
-	const u32string* pattern,
-	InsertAtType type,
-	Result* result,
-	int show_error)
-{
-	result_ok(result);
-	if (editor_get_actual_file(editor)->readonly) {
-		result_set_error(
-			result,
-			ERROR_FILE_READ_ONLY,
-			"editor_insert_pattern_at: file is read-only");
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, PROMPT_READONLY, PT_INFO);
-		}
-
-		return -1;
-	}
-
-	int ret = 0;
-
-	Position first = {0, editor->cursor.pos.y};
-	Position last = first;
-
-	if (editor->sel.active) {
-		selection_normalize(&editor->sel, &first, &last);
-	}
-
-	editor_selection_clear(editor);
-
-	int failed = 0;
-
-	size_t start_cursor_x = editor->cursor.pos.x;
-
-	for (size_t y = first.y; y <= last.y; y++) {
-		size_t start;
-		size_t line_size =
-			file_size_line(&editor_get_actual_file(editor)->file, y);
-
-		switch (type) {
-		case INSERTAT_CURSOR: {
-			if (start_cursor_x > line_size) {
-				start = line_size;
-			}
-
-			else {
-				start = start_cursor_x;
-			}
-
-			break;
-		}
-
-		case INSERTAT_START:
-			start = 0;
-			break;
-
-		case INSERTAT_END:
-			start = line_size;
-			break;
-
-		default:
-			assert(1 == 2 && "invalid INSERTART type");
-		}
-
-		editor_cursor_move(editor, (Position){start, y});
-
-		// it's not very efficient to insert one character
-		// at a time instead of adding everything at once,
-		// but the first option is much simpler
-		// another downside is that the undo doesn't consider
-		// the entire pattern, but only the words that make
-		// up it
-
-		// TODO: use a clipboard instead
-		for (size_t x = 0; x < u32string_size(pattern); x++) {
-			if (editor_insert_char(
-					editor,
-					u32string_char(pattern, x),
-					result,
-					show_error) < 0)
-			{
-				failed = 1;
-				break;
-			}
-		}
-
-		if (failed) {
-			ret = EIE_NOT_FATAL_ERROR;
-			break;
-		}
-	}
-
-	return ret;
-}
-
-
-/// TODO: REMOVE THIS FUNCTION
-/// MOVE THIS OPERATION TO A LUA SCRIPT
-int editor_append_pattern(
-	Editor* editor,
-	const u32string* pattern,
-	Result* result,
-	int show_error)
-{
-	return editor_insert_pattern_at(
-		editor, pattern, INSERTAT_END, result, show_error);
-}
-
-
-/// TODO: REMOVE THIS FUNCTION
-/// MOVE THIS OPERATION TO A LUA SCRIPT
-int editor_prepend_pattern(
-	Editor* editor,
-	const u32string* pattern,
-	Result* result,
-	int show_error)
-{
-	return editor_insert_pattern_at(
-		editor, pattern, INSERTAT_START, result, show_error);
-}
-
-
 // --- COMMENT ---
 
 
-int editor_comment_line_or_selection(
-	Editor* editor, Result* result, int show_error)
+int editor_comment_line_or_selection(Editor* editor, Result* result)
 {
 	result_ok(result);
 	if (editor_get_actual_file(editor)->readonly) {
@@ -1780,10 +1586,6 @@ int editor_comment_line_or_selection(
 			result,
 			ERROR_FILE_READ_ONLY,
 			"editor_comment_line_or_selection: file is read-only");
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, PROMPT_READONLY, PT_INFO);
-		}
 
 		return EIE_NOT_FATAL_ERROR;
 	}
@@ -1801,13 +1603,6 @@ int editor_comment_line_or_selection(
 				&editor->log,
 				"editor_comment_line_or_selection: lang plugin is "
 				"NULL");
-		}
-
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar,
-				PROMPT_LANG_PLUGIN_NULL,
-				PT_INFO);
 		}
 
 		return EIE_NOT_FATAL_ERROR;
@@ -1829,11 +1624,6 @@ int editor_comment_line_or_selection(
 				"NULL");
 		}
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, PROMPT_LANG_RULES_NULL, PT_INFO);
-		}
-
 		return EIE_NOT_FATAL_ERROR;
 	}
 
@@ -1850,13 +1640,6 @@ int editor_comment_line_or_selection(
 				&editor->log,
 				"editor_comment_line_or_selection: comment_fmt is "
 				"NULL");
-		}
-
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar,
-				PROMPT_LANG_COMMENT_NULL,
-				PT_INFO);
 		}
 
 		return EIE_NOT_FATAL_ERROR;
@@ -1915,10 +1698,6 @@ int editor_comment_line_or_selection(
 			ERROR_FILE_HANDLE,
 			"editor_comment_line_or_selection: failed to modify "
 			"comment");
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, result_reason(result), PT_INFO);
-		}
 		return ret;
 	}
 
@@ -2115,8 +1894,7 @@ int editor_replace(
 	const u32string* pattern,
 	const u32string* text,
 	int within_selection,
-	Result* result,
-	int show_error)
+	Result* result)
 {
 	result_ok(result);
 	const char* error = NULL;
@@ -2141,10 +1919,6 @@ int editor_replace(
 
 	if (error) {
 		result_set_error(result, error_type, error);
-		if (show_error && result && editor) {
-			prompt_init(
-				&editor->status_bar, result_reason(result), PT_INFO);
-		}
 		return EIE_NOT_FATAL_ERROR;
 	}
 
@@ -2213,11 +1987,9 @@ int editor_replace_pattern(
 	Editor* editor,
 	const u32string* pattern,
 	const u32string* text,
-	Result* result,
-	int show_error)
+	Result* result)
 {
-	return editor_replace(
-		editor, pattern, text, 0, result, show_error);
+	return editor_replace(editor, pattern, text, 0, result);
 }
 
 static void range_selection_delete(
@@ -2430,11 +2202,9 @@ int editor_replace_within_selection(
 	Editor* editor,
 	const u32string* pattern,
 	const u32string* text,
-	Result* result,
-	int show_error)
+	Result* result)
 {
-	return editor_replace(
-		editor, pattern, text, 1, result, show_error);
+	return editor_replace(editor, pattern, text, 1, result);
 }
 
 
@@ -2457,6 +2227,7 @@ int editor_replace_within_selection(
 /// @note Undo/redoable action
 static int move_line_up(Editor* editor, Result* result)
 {
+	result_ok(result);
 	if (editor->cursor.pos.y == 0) {
 		return EIE_NOT_AN_ERROR;
 	}
@@ -2510,6 +2281,7 @@ static int move_line_up(Editor* editor, Result* result)
 /// @note Undo/redoable action
 static int move_selection_up(Editor* editor, Result* result)
 {
+	result_ok(result);
 	int ret = EIE_OK;
 
 	Position a, b;
@@ -2562,8 +2334,7 @@ static int move_selection_up(Editor* editor, Result* result)
 }
 
 
-int editor_move_line_or_selection_up(
-	Editor* editor, Result* result, int show_error)
+int editor_move_line_or_selection_up(Editor* editor, Result* result)
 {
 	result_ok(result);
 
@@ -2574,10 +2345,6 @@ int editor_move_line_or_selection_up(
 			"editor_move_line_or_selection_up: "
 			"file is read-only");
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, PROMPT_READONLY, PT_INFO);
-		}
 
 		return EIE_NOT_FATAL_ERROR;
 	}
@@ -2593,11 +2360,6 @@ int editor_move_line_or_selection_up(
 	}
 
 	if (ret < 0) {
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, result_reason(result), PT_INFO);
-		}
-
 		return ret;
 	}
 
@@ -2630,6 +2392,7 @@ int editor_move_line_or_selection_up(
 /// @note Undo/redoable action
 static int move_line_down(Editor* editor, Result* result)
 {
+	result_ok(result);
 	if (editor->cursor.pos.y >=
 		file_num_lines(&editor_get_actual_file(editor)->file) - 1)
 	{
@@ -2684,6 +2447,7 @@ static int move_line_down(Editor* editor, Result* result)
 /// @note Undo/redoable action
 static int move_selection_down(Editor* editor, Result* result)
 {
+	result_ok(result);
 	int ret = EIE_OK;
 
 	Position a, b;
@@ -2746,8 +2510,7 @@ static int move_selection_down(Editor* editor, Result* result)
 }
 
 
-int editor_move_line_or_selection_down(
-	Editor* editor, Result* result, int show_error)
+int editor_move_line_or_selection_down(Editor* editor, Result* result)
 {
 	result_ok(result);
 
@@ -2758,10 +2521,6 @@ int editor_move_line_or_selection_down(
 			"editor_move_line_or_selection_down: "
 			"file is read-only");
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, PROMPT_READONLY, PT_INFO);
-		}
 
 		return EIE_NOT_FATAL_ERROR;
 	}
@@ -2777,11 +2536,6 @@ int editor_move_line_or_selection_down(
 	}
 
 	if (ret < 0) {
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, result_reason(result), PT_INFO);
-		}
-
 		return ret;
 	}
 

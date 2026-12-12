@@ -186,6 +186,7 @@ int editor_file_open(
 	const Vector* lang_plugins_data,
 	Result* result)
 {
+	result_ok(result);
 	// you must check the type before calling this function
 	assert(ef->type == EDITOR_FILE_PROTOTYPE);
 
@@ -957,14 +958,57 @@ void editor_file_destroy_tokens(EditorFile* ef)
 	if (!ef || ef->type == EDITOR_FILE_PROTOTYPE) {
 		return;
 	}
-	file_destroy_tokens(&ef->file);
+	/* tokens are no longer stored per line; nothing to free */
 	ef->tokenized = 0;
 }
 
-Vector* editor_file_get_line_tokens(EditorFile* ef, size_t y)
+int editor_file_tokenize_line(
+	EditorFile* ef,
+	size_t y,
+	struct token* tokens,
+	size_t max_tokens,
+	size_t* ntokens)
 {
-	if (!ef || ef->type == EDITOR_FILE_PROTOTYPE) {
-		return NULL;
+	if (!ef || ef->type == EDITOR_FILE_PROTOTYPE || !ef->lexer) {
+		if (ntokens) {
+			*ntokens = 0;
+		}
+		return 0;
 	}
-	return file_get_line_tokens(&ef->file, y);
+	size_t n = file_tokenize_line(
+		&ef->file, ef->lexer, y, tokens, max_tokens);
+	if (ntokens) {
+		*ntokens = n;
+	}
+	return 1;
+}
+
+void editor_file_prepare_tokenize_range(
+	EditorFile* ef, size_t start_y)
+{
+	if (!ef || ef->type == EDITOR_FILE_PROTOTYPE || !ef->lexer) {
+		return;
+	}
+	file_prepare_tokenize_range(&ef->file, ef->lexer, start_y);
+}
+
+int editor_file_tokenize_line_prepared(
+	EditorFile* ef,
+	size_t y,
+	struct token* tokens,
+	size_t max_tokens,
+	size_t* ntokens)
+{
+	if (!ef || ef->type == EDITOR_FILE_PROTOTYPE || !ef->lexer) {
+		if (ntokens) {
+			*ntokens = 0;
+		}
+		return 0;
+	}
+	size_t n = file_tokenize_line_prepared(
+		&ef->file, ef->lexer, y, tokens, max_tokens);
+	if (ntokens) {
+		*ntokens = n;
+	}
+	return 1;
 }

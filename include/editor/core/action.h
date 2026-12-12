@@ -14,16 +14,13 @@
 /// int editor_some_action(
 ///		Editor* editor,
 ///		...,
-///		Result* result,
-///		int show_error)
+///		Result* result)
 ///
-/// @b result is a optional pointer to a @b Result initialized by
-/// the caller of the function that will contain the error,
-/// should one occur, within the function
-///
-/// @b show_error is a flag indicating whether, in the event
-/// of an error, it should also appear in the prompt. This value
-/// will be considerated only when @b result is non-null
+/// @b result is an optional pointer to a @b Result owned/initialized by
+/// the caller. The called function (the operation) sets @b result to
+/// reflect this operation: success/no-op => ERROR_OK (reason cleared),
+/// failure => error type + reason. Callers may reuse a Result across calls;
+/// the callee must normalize it.
 ///
 /// @subsection pattern_rules Pattern rules
 ///
@@ -61,13 +58,10 @@
 ///
 /// @param editor Pointer to a Editor
 /// @param result Pointer to a @b Result
-/// @param show_error Show error in prompt
-///
 /// @return Negative indicates failure
 ///
 /// @note Does not change the current selection
-int editor_open_terminal(
-	Editor* editor, Result* result, int show_error);
+int editor_open_terminal(Editor* editor, Result* result);
 
 
 /// @brief Update the limits of some things
@@ -109,39 +103,31 @@ void editor_cursor_move(Editor* editor, Position pos);
 /// @param editor Pointer to a @b Editor
 /// @param index Index in Editor::files
 /// @param result Pointer to a @b Result
-/// @param show_error Show error in prompt
-///
 /// @return Negative indicates failure
 ///
 /// @note Clear the current selection
 int editor_change_actual_file(
-	Editor* editor, size_t index, Result* result, int show_error);
+	Editor* editor, size_t index, Result* result);
 
 
 /// @brief Change to the next file in the buffer
 ///
 /// @param editor Pointer to a @b Editor
 /// @param result Pointer to a @b Result
-/// @param show_error Show error in prompt
-///
 /// @return Negative indicates failure
 ///
 /// @note Clear the current selection
-int editor_change_next_file(
-	Editor* editor, Result* result, int show_error);
+int editor_change_next_file(Editor* editor, Result* result);
 
 
 /// @brief Change to the previous file in the buffer
 ///
 /// @param editor Pointer to a @b Editor
 /// @param result Pointer to a @b Result
-/// @param show_error Show error in prompt
-///
 /// @return Negative indicates failure
 ///
 /// @note Clear the current selection
-int editor_change_prev_file(
-	Editor* editor, Result* result, int show_error);
+int editor_change_prev_file(Editor* editor, Result* result);
 
 
 /// @brief Set or change the name of a file
@@ -152,17 +138,11 @@ int editor_change_prev_file(
 /// @param name New name
 /// @param index Position of the file
 /// @param result Pointer to a @b Result
-/// @param show_error Show error in prompt
-///
 /// @return Negative indicates failure
 ///
 /// @note Does not change the current selection
 int editor_set_file_name(
-	Editor* editor,
-	const char* name,
-	size_t index,
-	Result* result,
-	int show_error);
+	Editor* editor, const char* name, size_t index, Result* result);
 
 
 /// @brief Create a new untitled virtual @b EditorFile
@@ -173,13 +153,11 @@ int editor_set_file_name(
 /// @param editor Pointer to a @b Editor
 /// @param readonly Suggestion for EditorFile::readonly
 /// @param result Pointer to a @b Result
-/// @param show_error Show error in prompt
-///
 /// @return Negative indicates failure
 ///
 /// @note Clear the current selection
 int editor_create_new_file(
-	Editor* editor, int readonly, Result* result, int show_error);
+	Editor* editor, int readonly, Result* result);
 
 
 /// @brief Create new internal @b EditorFile
@@ -188,8 +166,6 @@ int editor_create_new_file(
 /// @param name Name of the file
 /// @param content Initial content added to the file
 /// @param result Pointer to a @b Result
-/// @param show_error Show error in prompt
-///
 /// @return Negative indicates failure
 ///
 /// @note @b name may be @b NULL
@@ -199,8 +175,7 @@ int editor_create_internal_file(
 	Editor* editor,
 	const char* name,
 	Clipboard* content,
-	Result* result,
-	int show_error);
+	Result* result);
 
 
 /// @brief Open a file
@@ -213,8 +188,6 @@ int editor_create_internal_file(
 /// @param filename Name of the file
 /// @param readonly EditorFile::readonly
 /// @param result Pointer to a @b Result
-/// @param show_error Show error in prompt
-///
 /// @return Negative indicates failure
 ///
 /// @note Clear the current selection
@@ -222,8 +195,7 @@ int editor_open_file(
 	Editor* editor,
 	const char* filename,
 	int readonly,
-	Result* result,
-	int show_error);
+	Result* result);
 
 
 /// @brief Forcefully closes a file
@@ -236,13 +208,11 @@ int editor_open_file(
 /// @param editor Pointer to a @b Editor
 /// @param index Position in Editor::files
 /// @param result Pointer to a @b Result
-/// @param show_error Show error in prompt
-///
 /// @return Negative indicates failure
 ///
 /// @note Clear the current selection
 int editor_close_file_forced(
-	Editor* editor, size_t index, Result* result, int show_error);
+	Editor* editor, size_t index, Result* result);
 
 
 /// @brief Close a file
@@ -252,13 +222,10 @@ int editor_close_file_forced(
 /// @param editor Pointer to a @b Editor
 /// @param index Position in Editor::files
 /// @param result Pointer to a @b Result
-/// @param show_error Show error in prompt
-///
 /// @return Negative indicates failure
 ///
 /// @note Clear the current selection
-int editor_close_file(
-	Editor* editor, size_t index, Result* result, int show_error);
+int editor_close_file(Editor* editor, size_t index, Result* result);
 
 
 /// @brief Function called when the file is deleted
@@ -302,13 +269,10 @@ void editor_handle_attrib_changed(Editor* editor);
 /// @param editor Pointer to a @b Editor
 /// @param index Position in Editor::files
 /// @param result Pointer to a @b Result
-/// @param show_error Show error in prompt
-///
 /// @return Negative indicates failure
 ///
 /// @note Does not change the current selection
-int editor_save_file(
-	Editor* editor, size_t index, Result* result, int show_error);
+int editor_save_file(Editor* editor, size_t index, Result* result);
 
 
 /// @brief Request the termination of the program
@@ -319,12 +283,10 @@ int editor_save_file(
 ///
 /// @param editor Pointer to a @b Editor
 /// @param result Pointer to a @b Result
-/// @param show_error Show error in prompt
-///
 /// @return 0 means that the program should terminate. The
 /// returned value must be interpreted as
 /// "should_the_program_continue_running?"
-int editor_quit(Editor* editor, Result* result, int show_error);
+int editor_quit(Editor* editor, Result* result);
 
 
 /// @brief Start a selection
@@ -410,13 +372,10 @@ void editor_select_word(Editor* editor);
 ///
 /// @param editor Pointer to a @b Editor
 /// @param result Pointer to a @b Result
-/// @param show_error Show error in prompt
-///
 /// @return Negative indicates failure
 ///
 /// @note Set Editor::selecting to 0
-int editor_copy_selection(
-	Editor* editor, Result* result, int show_error);
+int editor_copy_selection(Editor* editor, Result* result);
 
 
 /// @brief Insert the content of a clipboard into the file
@@ -438,8 +397,6 @@ int editor_copy_selection(
 /// @param editor Pointer to a @b Editor
 /// @param cb Pointer to a @b Clipboard
 /// @param result Pointer to a @b Result
-/// @param show_error Show error in prompt
-///
 /// @return Negative indicates failure
 ///
 /// @note A selection is created selecting the inserted
@@ -447,26 +404,20 @@ int editor_copy_selection(
 ///
 /// @note undo/redoable action
 int editor_insert_clipboard(
-	Editor* editor,
-	const Clipboard* cb,
-	Result* result,
-	int show_error);
+	Editor* editor, const Clipboard* cb, Result* result);
 
 
 /// @brief Paste the content of Editor::cb into the file
 ///
 /// @param editor Pointer to a @b Editor
 /// @param result Pointer to a @b Result
-/// @param show_error Show error in prompt
-///
 /// @return Negative indicates failure
 ///
 /// @note A selection is create selecting the content
 /// of the inserted content
 ///
 /// @note undo/redoable action
-int editor_paste_clipboard(
-	Editor* editor, Result* result, int show_error);
+int editor_paste_clipboard(Editor* editor, Result* result);
 
 
 /// @brief Move the cursor to the right
@@ -686,8 +637,6 @@ void editor_operation_linemove(Editor* editor, Operation* op);
 /// @param editor Pointer to a @b Result
 /// @param c Character to be inserted
 /// @param result Pointer to a @b Result
-/// @param show_error Show error in prompt
-///
 /// @return Negative indicates failure
 ///
 /// @note Clear the current selection
@@ -695,22 +644,19 @@ void editor_operation_linemove(Editor* editor, Operation* op);
 /// @note Mergeable operation
 ///
 /// @note Undo/redoable action
-int editor_insert_char(
-	Editor* editor, uint32_t c, Result* result, int show_error);
+int editor_insert_char(Editor* editor, uint32_t c, Result* result);
 
 
 /// @brief Insert a tab at the cursor position
 ///
 /// @param editor Pointer to a @b Editor
 /// @param result Pointer to a @b Result
-/// @param show_error Show error in prompt
-///
 /// @return Negative indicates failure
 ///
 /// @note Clear the current selection
 ///
 /// @note Undo/redoable action
-int editor_insert_tab(Editor* editor, Result* result, int show_error);
+int editor_insert_tab(Editor* editor, Result* result);
 
 
 /// @brief Insert a newline at the cursor position
@@ -719,18 +665,13 @@ int editor_insert_tab(Editor* editor, Result* result, int show_error);
 /// @param ignore_auto_indent Indicates whether the insert
 ///     should ignore the auto_indent setting of the language plugin
 /// @param result Pointer to a @b Result
-/// @param show_error Show error in prompt
-///
 /// @return Negative indicates failure
 ///
 /// @note Clear the current selection
 ///
 /// @note Undo/redoable action
 int editor_insert_newline(
-	Editor* editor,
-	int ignore_auto_indent,
-	Result* result,
-	int show_error);
+	Editor* editor, int ignore_auto_indent, Result* result);
 
 
 /// @brief Delete a single char or the text delimited by
@@ -740,8 +681,6 @@ int editor_insert_newline(
 /// @param prev Immediately previous character
 /// @param current Current character
 /// @param result Pointer to a @b Result
-/// @param show_error Show error in prompt
-///
 /// @return Negative indicates failure
 ///
 /// @note Clear the current selection
@@ -754,8 +693,7 @@ int editor_delete_char_or_selection(
 	Editor* editor,
 	char prev, // used only if !editor->sel.active
 	char current,
-	Result* result,
-	int show_error);
+	Result* result);
 
 
 /// @brief Delete the content of the line to the left of
@@ -763,15 +701,12 @@ int editor_delete_char_or_selection(
 ///
 /// @param editor Pointer to a @b Editor
 /// @param editor Pointer to a @b Result
-/// @param show_error Show error in prompt
-///
 /// @return Negative indicates failure
 ///
 /// @note Clear the current selection
 ///
 /// @note Undo/redoable action
-int editor_del_from_cursor_left(
-	Editor* editor, Result* result, int show_error);
+int editor_del_from_cursor_left(Editor* editor, Result* result);
 
 
 /// @brief Delete the content of the line to the right of
@@ -779,15 +714,12 @@ int editor_del_from_cursor_left(
 ///
 /// @param editor Pointer to a @b Editor
 /// @param editor Pointer to a @b Result
-/// @param show_error Show error in prompt
-///
 /// @return Negative indicates failure
 ///
 /// @note Clear the current selection
 ///
 /// @note Undo/redoable action
-int editor_del_from_cursor_right(
-	Editor* editor, Result* result, int show_error);
+int editor_del_from_cursor_right(Editor* editor, Result* result);
 
 
 /// @brief Indent a line or a selection
@@ -797,15 +729,12 @@ int editor_del_from_cursor_right(
 ///
 /// @param editor Pointer to a @b Editor
 /// @param editor Pointer to a @b Result
-/// @param show_error Show error in prompt
-///
 /// @return Negative indicates failure
 ///
 /// @note Change the current selection
 ///
 /// @note Undo/redoable action
-int editor_indent_selection_or_line(
-	Editor* editor, Result* result, int show_error);
+int editor_indent_selection_or_line(Editor* editor, Result* result);
 
 
 /// @brief Unindent a line or a selection
@@ -815,15 +744,12 @@ int editor_indent_selection_or_line(
 ///
 /// @param editor Pointer to a @b Editor
 /// @param editor Pointer to a @b Result
-/// @param show_error Show error in prompt
-///
 /// @return Negative indicates failure
 ///
 /// @note Change the current selection
 ///
 /// @note Undo/redoable action
-int editor_unindent_selection_or_line(
-	Editor* editor, Result* result, int show_error);
+int editor_unindent_selection_or_line(Editor* editor, Result* result);
 
 
 /// TODO: REMOVE THIS ENUM
@@ -834,45 +760,14 @@ typedef enum {
 } InsertAtType;
 
 
-/// TODO: REMOVE THIS FUNCTION
-/// MOVE THIS OPERATION TO A LUA SCRIPT
-int editor_insert_pattern_at(
-	Editor* editor,
-	const u32string* pattern,
-	InsertAtType type,
-	Result* result,
-	int show_error);
-
-
-/// TODO: REMOVE THIS FUNCTION
-/// MOVE THIS OPERATION TO A LUA SCRIPT
-int editor_prepend_pattern(
-	Editor* editor,
-	const u32string* pattern,
-	Result* result,
-	int show_error);
-
-
-/// TODO: REMOVE THIS FUNCTION
-/// MOVE THIS OPERATION TO A LUA SCRIPT
-int editor_append_pattern(
-	Editor* editor,
-	const u32string* pattern,
-	Result* result,
-	int show_error);
-
-
 /// @brief Comment a line or a selection
 ///
 /// The kind of operation depends on Editor::selecting
 ///
 /// @param editor Pointer to a @b Editor
 /// @param result Pointer to a @b Result
-/// @param show_error Show error in prompt
-///
 /// @return Negative indicates failure
-int editor_comment_line_or_selection(
-	Editor* editor, Result* result, int show_error);
+int editor_comment_line_or_selection(Editor* editor, Result* result);
 
 
 /// @brief Move a line or a selection up
@@ -882,15 +777,12 @@ int editor_comment_line_or_selection(
 ///
 /// @param editor Pointer to a @b Editor
 /// @param result Pointer to a @b Result
-/// @param show_error Show error in prompt
-///
 /// @return Negative indicates failure
 ///
 /// @note Change the current selection
 ///
 /// @note Undo/redoable action
-int editor_move_line_or_selection_up(
-	Editor* editor, Result* result, int show_error);
+int editor_move_line_or_selection_up(Editor* editor, Result* result);
 
 
 /// @brief Move a line or a selection down
@@ -900,42 +792,36 @@ int editor_move_line_or_selection_up(
 ///
 /// @param editor Pointer to a @b Editor
 /// @param result Pointer to a @b Result
-/// @param show_error Show error in prompt
-///
 /// @return Negative indicates failure
 ///
 /// @note Change the current selection
 ///
 /// @note Undo/redoable action
 int editor_move_line_or_selection_down(
-	Editor* editor, Result* result, int show_error);
+	Editor* editor, Result* result);
 
 // Replace a pattern in the whole file or, when within_selection is nonzero,
 // only inside the active selection. result is optional diagnostic output;
-// show_error controls whether a failure is also displayed in the prompt.
 int editor_replace(
 	Editor* editor,
 	const u32string* pattern,
 	const u32string* text,
 	int within_selection,
-	Result* result,
-	int show_error);
+	Result* result);
 
 // replace a pattern considering all the file
 int editor_replace_pattern(
 	Editor* editor,
 	const u32string* pattern,
 	const u32string* text,
-	Result* result,
-	int show_error);
+	Result* result);
 
 // replace a pattern just considering a selection
 int editor_replace_within_selection(
 	Editor* editor,
 	const u32string* pattern,
 	const u32string* text,
-	Result* result,
-	int show_error);
+	Result* result);
 
 
 /// @brief Find the next occurence of a pattern
@@ -972,13 +858,11 @@ int editor_find_actual_block(Editor* editor);
 void editor_match(Editor* editor);
 
 
-int editor_undo(Editor* editor, Result* result, int show_error);
-int editor_redo(Editor* editor, Result* result, int show_error);
+int editor_undo(Editor* editor, Result* result);
+int editor_redo(Editor* editor, Result* result);
 
-int editor_open_config_file(
-	Editor* editor, Result* result, int show_error);
+int editor_open_config_file(Editor* editor, Result* result);
 
-int editor_clone(
-	Editor* editor, size_t index, Result* result, int show_error);
+int editor_clone(Editor* editor, size_t index, Result* result);
 
 #endif

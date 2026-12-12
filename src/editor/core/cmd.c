@@ -1,4 +1,10 @@
-// definition and implementation of the CMD commands
+/// @file cmd.c
+///
+/// Implementation and definitions of the PROMPT COMMANDS
+///
+/// @author nyoxon
+/// @date 2026
+
 
 #include <stdlib.h>
 #include <string.h>
@@ -16,27 +22,33 @@
 #include "util/files.h"
 #include "window/render.h"
 
-/*
-In order to go to a specific implementation/definition, use the
-find feature of your editor for the pattern: "--- CMD_NAME ---"
 
-For example, to goto the 'find' implementation: "--- FIND"
-*/
+// CALLBACKS
 
-
-// Window.on_select callback
+/// @brief Used by the @b files cmd
 static WindowResult on_select_goto_file(void* userdata)
 {
 	assert(userdata != NULL);
 
 	Editor* editor = userdata;
-	editor_change_actual_file(
-		editor, editor->window.cursor.pos.y, NULL, 0);
+	Result result;
+	result_init(&result);
+
+	int ret = editor_change_actual_file(
+		editor, editor->window.cursor.pos.y, &result);
+
+	if (ret < 0) {
+		prompt_init(
+			&editor->status_bar, result_reason(&result), PT_INFO);
+	}
+
+	result_free(&result);
 
 	return WINDOW_CLOSE;
 }
 
-// Window.on_select callback
+
+/// @brief Used by the @b themes cmd
 static WindowResult on_select_change_theme(void* userdata)
 {
 	assert(userdata != NULL);
@@ -66,6 +78,7 @@ static WindowResult on_select_change_theme(void* userdata)
 }
 
 
+/// @brief Used to sort directory entries by name
 static int directory_entry_cmp(const void* a, const void* b)
 {
 	const u32string* left = a;
@@ -87,6 +100,10 @@ static int directory_entry_cmp(const void* a, const void* b)
 	return (left_size > right_size) - (left_size < right_size);
 }
 
+
+/// @brief Get all directory entries of @a dir
+///
+/// @param[out] vector Vector that will store the entries
 static void get_dir_content(DIR* dir, Vector* content)
 {
 	size_t first_entry = content->size;
@@ -119,9 +136,13 @@ static void get_dir_content(DIR* dir, Vector* content)
 }
 
 
+static u32string cmd_format_help_text(const cmd* command);
+
 // global because i didn't figure out a better way
 static int openas_readonly = 0;
 
+
+/// @brief Used by the @b open and @b openr cmds
 static WindowResult on_select_open_file(void* userdata)
 {
 	assert(userdata != NULL);
@@ -194,8 +215,17 @@ static WindowResult on_select_open_file(void* userdata)
 	}
 
 	else {
-		editor_open_file(editor, path, openas_readonly, NULL, 0);
+		Result r;
+		result_init(&r);
 
+		int ret = editor_open_file(editor, path, openas_readonly, &r);
+
+		if (ret < 0) {
+			prompt_init(
+				&editor->status_bar, result_reason(&r), PT_INFO);
+		}
+
+		result_free(&r);
 		result = WINDOW_CLOSE;
 	}
 
@@ -204,7 +234,7 @@ static WindowResult on_select_open_file(void* userdata)
 	return result;
 }
 
-// Window.on_select callback
+/// @brief Used by the @b help cmd
 WindowResult show_help(void* userdata)
 {
 	assert(
@@ -218,18 +248,30 @@ WindowResult show_help(void* userdata)
 
 	Clipboard cb;
 
-	cb.text = u32string_from(cmd.description);
+	cb.text = cmd_format_help_text(&cmd);
 
 	char buf[128];
 	sprintf(buf, "%s man", cmd.name);
 
-	editor_create_internal_file(editor, buf, &cb, NULL, 0);
+	Result result;
+	result_init(&result);
+
+	int ret = editor_create_internal_file(editor, buf, &cb, &result);
+
+	if (ret < 0) {
+		prompt_init(
+			&editor->status_bar, result_reason(&result), PT_INFO);
+	}
+
+	result_free(&result);
 
 	clipboard_free(&cb);
 
 	return WINDOW_CLOSE;
 }
 
+
+/// @brief Used by the @b findall cmd
 WindowResult on_select_goto_match(void* userdata)
 {
 	assert(userdata != NULL);
@@ -240,9 +282,8 @@ WindowResult on_select_goto_match(void* userdata)
 		&editor->window.content, editor->window.cursor.pos.y);
 
 	size_t x = 0;
-	uint32_t c;
 
-	while ((c = u32string_char(selected, x)) != U':') {
+	while (u32string_char(selected, x) != U':') {
 		x++;
 	}
 
@@ -254,13 +295,9 @@ WindowResult on_select_goto_match(void* userdata)
 
 	size_t start = x;
 
-	log_write(&editor->log, "%zu", start);
-
-	while ((c = u32string_char(selected, x)) != U':') {
+	while (u32string_char(selected, x) != U':') {
 		x++;
 	}
-
-	log_write(&editor->log, "%zu", x);
 
 	u32number = u32string_from_raw_copy(
 		u32string_into_ptr_const(selected) + start, x - start);
@@ -269,8 +306,6 @@ WindowResult on_select_goto_match(void* userdata)
 	u32string_free(&u32number);
 
 	editor_cursor_move(editor, (Position){column, line});
-
-	log_write(&editor->log, "%zu, %zu", column, line);
 
 	return WINDOW_CLOSE;
 }
@@ -388,36 +423,40 @@ find_action(Editor* editor, const u32string* pattern, FindFlag flag)
 }
 
 
-/// --- CMD_COMMANDS DEFINITIONS ---
+// CMD_COMMANDS DEFINITIONS
 
 
 // --- SAVE ---
 const cmd save = {
 	.name = "save",
-	.description = "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨\n"
-				   "Name: save\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "Action: saves the actual file into memory.\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "More:\n\n"
-				   " ---- BEHAVIOR ----\n\n"
-				   "(1) The file must have a name. To name a file, "
-				   "use 'saveas'\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "Errors: any possible error returned by the "
-				   "'open' or 'write' syscall\n"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"};
+	.usage = "save",
+	.summary = "Save the current file.",
+	.details = "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨\n"
+			   "Name: save\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "Action: saves the actual file into memory.\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "More:\n\n"
+			   " ---- BEHAVIOR ----\n\n"
+			   "(1) The file must have a name. To name a file, "
+			   "use 'saveas'\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "Errors: any possible error returned by the "
+			   "'open' or 'write' syscall\n"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"};
 
 
 // --- SAVEAS ---
 const cmd saveas = {
 	.name = "saveas",
-	.description =
+	.usage = "saveas <filename>",
+	.summary = "Save/rename the current file.",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: saveas\n"
@@ -461,7 +500,9 @@ const cmd saveas = {
 // --- QUIT ---
 const cmd quit = {
 	.name = "quit",
-	.description =
+	.usage = "quit",
+	.summary = "Quit editor; ask about dirty files.",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: quit\n"
@@ -494,7 +535,9 @@ const cmd quit = {
 // --- QUITS ---
 const cmd quits = {
 	.name = "quits",
-	.description =
+	.usage = "quits",
+	.summary = "Quit and save named dirty files.",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: quits\n"
@@ -520,24 +563,28 @@ const cmd quits = {
 
 const cmd quit_forced = {
 	.name = "quit!",
-	.description = "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨\n"
-				   "Name: quit!\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "Action: exits the program forcibly.\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "Errors: none\n"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨",
+	.usage = "quit!",
+	.summary = "Quit immediately, discarding changes.",
+	.details = "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨\n"
+			   "Name: quit!\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "Action: exits the program forcibly.\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "Errors: none\n"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨",
 };
 
 
 // --- NEXT ---
 const cmd next = {
 	.name = "next",
-	.description =
+	.usage = "next",
+	.summary = "Switch to next file.",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: next\n"
@@ -562,7 +609,9 @@ const cmd next = {
 // --- PREV ---
 const cmd prev = {
 	.name = "prev",
-	.description =
+	.usage = "prev",
+	.summary = "Switch to previous file.",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: prev\n"
@@ -587,7 +636,9 @@ const cmd prev = {
 // --- NEW ---
 const cmd new = {
 	.name = "new",
-	.description =
+	.usage = "new",
+	.summary = "Create a new buffer/file.",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: new\n"
@@ -608,7 +659,9 @@ const cmd new = {
 // --- NEWAS ---
 const cmd newas = {
 	.name = "newas",
-	.description =
+	.usage = "newas <name>",
+	.summary = "Create a new, titled and empty file.",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: newas\n"
@@ -637,10 +690,7 @@ const cmd newas = {
 		" ---- BEHAVIOR ----\n\n"
 		"(1) The created file must still be saved to actually exist "
 		"on the\n"
-		"user's system.\n\n"
-		"(2) If a different file has the same name as the created "
-		"file, you will receive\n"
-		"a warning.\n"
+		"user's system.\n"
 		"------------------------------------------------------------"
 		"------\n"
 		"Errors: it is an error to attempt to create a file with the "
@@ -654,7 +704,9 @@ const cmd newas = {
 // --- NEWI ---
 const cmd newi = {
 	.name = "newi",
-	.description =
+	.usage = "newi <name>",
+	.summary = "Create an internal file.",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: newi\n"
@@ -700,69 +752,73 @@ const cmd newi = {
 const cmd close_cmd = {
 	// man 2 close
 	.name = "close",
-	.description = "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨\n"
-				   "Name: close\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "Args (optional):\n"
-				   " -	filename\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "Action: tries to close the file with the "
-				   "specified filename.\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "More:\n\n"
-				   " ---- FILENAME FORMAT ---- \n\n"
-				   "The filename name passed dont' need to contain "
-				   "the relative path, unless there are\n"
-				   "differents files with the same name.\n\n"
-				   "If there is a space character inside the "
-				   "filename, use quotation marks \n"
-				   "\" \" to delimit the filename itself. If there "
-				   "isn't, the use of quotation\n"
-				   "marks is optional. In order to pass a filename "
-				   "with spaces and that contains \n"
-				   "a \", you must escape that \" using \\ .\n\n"
-				   " ---- BEHAVIOR ----\n\n"
-				   "(1) The file must not be dirty.\n\n"
-				   "(1) If no argument is passed, the current file "
-				   "will be closed.\n\n"
-				   "(2) If the current file is closed and there is "
-				   "no file left in the editor, \n"
-				   "an empty and untitled file will be created\n\n"
-				   " ---- EXAMPLES ----\n\n"
-				   "See 'open' manual\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "Errors: it is an error to attempt to close a "
-				   "file that does not \n"
-				   "exist inside the editor.\n"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨",
+	.usage = "close [filename]",
+	.summary = "Close a file (if not dirty).",
+	.details = "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨\n"
+			   "Name: close\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "Args (optional):\n"
+			   " -	filename\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "Action: tries to close the file with the "
+			   "specified filename.\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "More:\n\n"
+			   " ---- FILENAME FORMAT ---- \n\n"
+			   "The filename name passed dont' need to contain "
+			   "the relative path, unless there are\n"
+			   "differents files with the same name.\n\n"
+			   "If there is a space character inside the "
+			   "filename, use quotation marks \n"
+			   "\" \" to delimit the filename itself. If there "
+			   "isn't, the use of quotation\n"
+			   "marks is optional. In order to pass a filename "
+			   "with spaces and that contains \n"
+			   "a \", you must escape that \" using \\ .\n\n"
+			   " ---- BEHAVIOR ----\n\n"
+			   "(1) The file must not be dirty.\n\n"
+			   "(1) If no argument is passed, the current file "
+			   "will be closed.\n\n"
+			   "(2) If the current file is closed and there is "
+			   "no file left in the editor, \n"
+			   "an empty and untitled file will be created\n\n"
+			   " ---- EXAMPLES ----\n\n"
+			   "See 'open' manual\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "Errors: it is an error to attempt to close a "
+			   "file that does not \n"
+			   "exist inside the editor.\n"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨",
 };
 
 // --- CLOSE! ---
 const cmd close_forced = {
 	.name = "close!",
-	.description = "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨\n"
-				   "Name: close!\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "Args (optional):\n"
-				   " -	filename\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "Action: same as 'close' but forcibly\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "Errors: it is an error to attempt to close a "
-				   "file that does not \n"
-				   "exist inside the editor.\n"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨",
+	.usage = "close! [filename]",
+	.summary = "Close a file, discarding changes.",
+	.details = "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨\n"
+			   "Name: close!\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "Args (optional):\n"
+			   " -	filename\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "Action: same as 'close' but forcibly\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "Errors: it is an error to attempt to close a "
+			   "file that does not \n"
+			   "exist inside the editor.\n"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨",
 };
 
 
@@ -770,7 +826,9 @@ const cmd close_forced = {
 const cmd open_cmd = {
 	// man 2 open
 	.name = "open",
-	.description =
+	.usage = "open [filename]",
+	.summary = "Open a file (or file browser).",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: open\n"
@@ -819,7 +877,9 @@ const cmd open_cmd = {
 // --- OPENR ---
 const cmd openr = {
 	.name = "openr",
-	.description =
+	.usage = "openr <filename>",
+	.summary = "Open a file as read-only.",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: openr\n"
@@ -844,7 +904,9 @@ const cmd openr = {
 const cmd select_cmd = {
 	// man 2 select
 	.name = "select",
-	.description =
+	.usage = "select <all|word|line|scope|start:end>",
+	.summary = "Select text.",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: select\n"
@@ -930,7 +992,9 @@ const cmd select_cmd = {
 // --- COPY ---
 const cmd copy = {
 	.name = "copy",
-	.description =
+	.usage = "copy",
+	.summary = "Copy text to a clipboard.",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: copy\n"
@@ -948,7 +1012,9 @@ const cmd copy = {
 // --- PASTE ---
 const cmd paste = {
 	.name = "paste",
-	.description =
+	.usage = "paste",
+	.summary = "Paste clipboard contents.",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: paste\n"
@@ -967,7 +1033,9 @@ const cmd paste = {
 // --- INDENT ---
 const cmd indent = {
 	.name = "indent",
-	.description =
+	.usage = "indent",
+	.summary = "Indent line/selection.",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: indent\n"
@@ -992,7 +1060,9 @@ const cmd indent = {
 // --- UNINDENT ---
 const cmd unindent = {
 	.name = "unindent",
-	.description =
+	.usage = "unindent",
+	.summary = "Unindent line/selection.",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: unindent\n"
@@ -1017,7 +1087,9 @@ const cmd unindent = {
 // --- COMMENT ---
 const cmd comment = {
 	.name = "comment",
-	.description =
+	.usage = "comment",
+	.summary = "Comment/uncomment line/selection.",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: comment\n"
@@ -1058,7 +1130,9 @@ const cmd comment = {
 // --- REPLACE ---
 const cmd replace = {
 	.name = "replace",
-	.description =
+	.usage = "replace <pattern> [\"text\"]",
+	.summary = "Replace (or remove) pattern matches.",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: replace\n"
@@ -1072,7 +1146,7 @@ const cmd replace = {
 		"------\n"
 		"More:\n\n"
 		" ---- PARSING THE ARGS ---- \n\n"
-		"This command accepts only two argument; therefore, if the "
+		"This command accepts only two arguments; therefore, if the "
 		"internal \n"
 		"function identifies a valid pattern and a valid text, any "
 		"additional\n"
@@ -1122,134 +1196,12 @@ const cmd replace = {
 };
 
 
-// --- INSERTAT ---
-const cmd insertat = {
-	.name = "insertat",
-	.description =
-		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
-		"¨¨¨¨¨¨\n"
-		"Name: insertat\n"
-		"------------------------------------------------------------"
-		"------\n"
-		"Args (required): position pattern\n"
-		"------------------------------------------------------------"
-		"------\n"
-		"Action: insert a 'pattern' into a line or a selection of "
-		"lines at the\n"
-		"required 'position'.\n"
-		"------------------------------------------------------------"
-		"------\n"
-		"More:\n\n"
-		" ---- PATTERN FORMAT ---- \n\n"
-		"If there is a space character inside the pattern, use "
-		"quotation marks \n"
-		"\" \" to delimit the pattern itself. If there isn't, the "
-		"use of quotation\n"
-		"marks is optional. In order to pass a pattern with spaces "
-		"and that contains \n"
-		"a \", you must escape this \" using \\ .\n\n"
-		" ---- SELECTION, BEHAVIOR AND LIMITATIONS ----\n\n"
-		"If there is an active selection, the pattern will be "
-		"inserted to every \n"
-		"line within it; otherwise, it will be inserted to the line "
-		"at the cursor.\n"
-		" ---- POSITIONS ----\n\n"
-		"	cursor -> inserts starting at the horizontal cursor "
-		"position. Lines shorter\n"
-		"than the cursor's horizontal position will be modified "
-		"starting at the end of them.\n\n"
-		"	start -> inserts starting at the beginning of the "
-		"lines.\n\n"
-		"	end -> inserts starting at the end of the lines.\n\n"
-		" ---- EXAMPLES ----"
-		"In order to insert at the cursor position:\n\n"
-		"> insertat cursor \"hello world\"\n"
-		"------------------------------------------------------------"
-		"------\n"
-		"Errors: it is an error not to pass a 'pattern' or "
-		"'position'.\n"
-		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
-		"¨¨¨¨¨¨"};
-
-
-// --- APPEND ---
-const cmd append = {
-	.name = "append",
-	.description =
-		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
-		"¨¨¨¨¨¨\n"
-		"Name: append\n"
-		"------------------------------------------------------------"
-		"------\n"
-		"Args (required): pattern\n"
-		"------------------------------------------------------------"
-		"------\n"
-		"Action: appends 'pattern' to the end of lines.\n"
-		"------------------------------------------------------------"
-		"------\n"
-		"More:\n\n"
-		" ---- PATTERN FORMAT ---- \n\n"
-		"If there is a space character inside the pattern, use "
-		"quotation marks \n"
-		"\" \" to delimit the pattern itself. If there isn't, the "
-		"use of quotation\n"
-		"marks is optional. In order to pass a pattern with spaces "
-		"and that contains \n"
-		"a \", you must escape this \" using \\ .\n\n"
-		" ---- SELECTION, BEHAVIOR AND LIMITATIONS ----\n\n"
-		"(1) If there is an active selection, the pattern will be "
-		"appended to every \n"
-		"line within it; otherwise, it will be appended to the line "
-		"at the cursor.\n"
-		"(2) Equivalent to 'insertat end'.\n"
-		"------------------------------------------------------------"
-		"------\n"
-		"Errors: it is an error not to pass a 'pattern'.\n"
-		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
-		"¨¨¨¨¨¨"};
-
-
-// --- PREPEND ---
-const cmd prepend = {
-	.name = "prepend",
-	.description =
-		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
-		"¨¨¨¨¨¨\n"
-		"Name: prepend\n"
-		"------------------------------------------------------------"
-		"------\n"
-		"Args (required): pattern\n"
-		"------------------------------------------------------------"
-		"------\n"
-		"Action: prepends 'pattern' to the beginning of lines.\n"
-		"------------------------------------------------------------"
-		"------\n"
-		"More:\n\n"
-		" ---- PATTERN FORMAT ---- \n\n"
-		"If there is a space character inside the pattern, use "
-		"quotation marks \n"
-		"\" \" to delimit the pattern itself. If there isn't, the "
-		"use of quotation\n"
-		"marks is optional. In order to pass a pattern with spaces "
-		"and that contains \n"
-		"a \", you must escape this \" using \\ .\n\n"
-		" ---- SELECTION, BEHAVIOR AND LIMITATIONS ----\n\n"
-		"(1) If there is an active selection, the pattern will be "
-		"prepended to every \n"
-		"line within it; otherwise, it will be prepended to the line "
-		"at the cursor.\n"
-		"(2) Equivalent to 'insertat start'.\n"
-		"------------------------------------------------------------"
-		"------\n"
-		"Errors: it is an error not to pass a 'pattern'.\n"
-		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
-		"¨¨¨¨¨¨"};
-
-
 // --- UNDO ---
 const cmd undo = {
 	.name = "undo",
-	.description =
+	.usage = "undo",
+	.summary = "Undo changes.",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: undo\n"
@@ -1289,36 +1241,40 @@ const cmd undo = {
 // --- REDO ---
 const cmd redo = {
 	.name = "redo",
-	.description = "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨\n"
-				   "Name: redo\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "Args (optional):\n"
-				   " -	clear\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "Action: redo the last operation.\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "More:\n\n"
-				   " ---- BEHAVIOR ----\n\n"
-				   "If 'clear' is passed, all operations in the redo "
-				   "stack will be removed.\n\n"
-				   " ---- REDOABLE OPERATIONS ----\n\n"
-				   "See 'undo' manual\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "Errors: none\n"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨",
+	.usage = "redo",
+	.summary = "Redo changes.",
+	.details = "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨\n"
+			   "Name: redo\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "Args (optional):\n"
+			   " -	clear\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "Action: redo the last operation.\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "More:\n\n"
+			   " ---- BEHAVIOR ----\n\n"
+			   "If 'clear' is passed, all operations in the redo "
+			   "stack will be removed.\n\n"
+			   " ---- REDOABLE OPERATIONS ----\n\n"
+			   "See 'undo' manual\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "Errors: none\n"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨",
 };
 
 
 // --- FIND ---
 const cmd find = {
 	.name = "find",
-	.description =
+	.usage = "find <pattern>",
+	.summary = "Find next pattern match.",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: find\n"
@@ -1396,7 +1352,9 @@ const cmd find = {
 // --- FINDALL --
 const cmd findall = {
 	.name = "findall",
-	.description =
+	.usage = "findall <pattern>",
+	.summary = "List all pattern matches.",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: findall\n"
@@ -1431,7 +1389,9 @@ const cmd findall = {
 // --- MATCH ---
 const cmd match = {
 	.name = "match",
-	.description =
+	.usage = "match",
+	.summary = "Jump to matching delimiter or find next.",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: match\n"
@@ -1500,7 +1460,9 @@ const cmd match = {
 // --- GOTO ---
 const cmd goto_cmd = {
 	.name = "goto",
-	.description =
+	.usage = "goto [line]",
+	.summary = "Go to a file line.",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: goto\n"
@@ -1543,7 +1505,9 @@ const cmd goto_cmd = {
 // --- SET ---
 const cmd set = {
 	.name = "set",
-	.description =
+	.usage = "set <option> [value]",
+	.summary = "Read or change an option.",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: set\n"
@@ -1606,25 +1570,27 @@ const cmd set = {
 // --- TERMINAL ---
 const cmd terminal = {
 	.name = "terminal",
-	.description = "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨\n"
-				   "Name: terminal\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "Action: creates a new pty and runs bash on it.\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "More:\n\n"
-				   " ---- BEHAVIOR AND LIMITATIONS ---- \n\n"
-				   "(1) Don't forget to close that pty using the "
-				   "'exit' command\n\n"
-				   "(2) The new pty will occupy the entire usable "
-				   "area of the older terminal\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "Errors: error during the creation of the pty.\n"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨",
+	.usage = "terminal",
+	.summary = "Open a terminal.",
+	.details = "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨\n"
+			   "Name: terminal\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "Action: creates a new pty and runs bash on it.\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "More:\n\n"
+			   " ---- BEHAVIOR AND LIMITATIONS ---- \n\n"
+			   "(1) Don't forget to close that pty using the "
+			   "'exit' command\n\n"
+			   "(2) The new pty will occupy the entire usable "
+			   "area of the older terminal\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "Errors: error during the creation of the pty.\n"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨",
 };
 
 
@@ -1632,7 +1598,9 @@ const cmd terminal = {
 const cmd shell = {
 	// man 3 system
 	.name = "shell",
-	.description =
+	.usage = "shell <command>",
+	.summary = "Run a shell command.",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: shell\n"
@@ -1674,7 +1642,9 @@ const cmd shell = {
 // --- SHOW ---
 const cmd show = {
 	.name = "show",
-	.description =
+	.usage = "show <buffers|options>",
+	.summary = "Show buffers or options.",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: show\n"
@@ -1721,7 +1691,9 @@ const cmd show = {
 // --- FILES ---
 const cmd files = {
 	.name = "files",
-	.description =
+	.usage = "files",
+	.summary = "Browse/open files from a path.",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: files\n"
@@ -1752,103 +1724,111 @@ const cmd files = {
 // --- SUSPEND ---
 const cmd suspend = {
 	.name = "suspend",
-	.description = "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨\n"
-				   "Name: suspend\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "Action: temporarily suspends the program.\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "More: simply raises the SIGTSTP signal. To "
-				   "return to the program, \n"
-				   "write the command: \n\n"
-				   "$ fg\n\n"
-				   "the command is \"fg\", the $ symbol is just a "
-				   "shell prompt representation.\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "Errors: none\n"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨",
+	.usage = "suspend",
+	.summary = "Suspend the editor.",
+	.details = "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨\n"
+			   "Name: suspend\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "Action: temporarily suspends the program.\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "More: simply raises the SIGTSTP signal. To "
+			   "return to the program, \n"
+			   "write the command: \n\n"
+			   "$ fg\n\n"
+			   "the command is \"fg\", the $ symbol is just a "
+			   "shell prompt representation.\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "Errors: none\n"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨",
 };
 
 
 // --- BLOCK ---
 const cmd block = {
 	.name = "block",
-	.description = "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨\n"
-				   "Name: block\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "Action: moves the cursor to the edges of the "
-				   "block of code that \n"
-				   "encloses it.\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "More:\n\n"
-				   " ---- BEHAVIOR AND LIMITATIONS ---\n\n"
-				   "(1) This command only works if there is a "
-				   "language plugin that dictates\n"
-				   "what constitutes a delimiter pair.\n\n"
-				   "(2) The program will ignore delimiter pairs "
-				   "whose opening and closing \n"
-				   "characters are identical.\n\n"
-				   "(3) The cursor must be inside the block in order "
-				   "to that block \n"
-				   "being detected.\n\n"
-				   "(4) If the cursor is over a closing delimiter, "
-				   "the program will find \n"
-				   "the corresponding opening delimiter.\n\n"
-				   "(5) If the cursor is not over a closing "
-				   "delimiter, the program will find\n"
-				   "the closing delimiter of the block.\n\n"
-				   "(6) If there is a lexer plugin, the program will "
-				   "ignore delimiter pairs\n"
-				   "that are inside of tokens of the types HL_STRING "
-				   "and HL_CHAR.\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "Errors: none \n"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"};
+	.usage = "block",
+	.summary = "Select block/delimiters around cursor.",
+	.details = "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨\n"
+			   "Name: block\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "Action: moves the cursor to the edges of the "
+			   "block of code that \n"
+			   "encloses it.\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "More:\n\n"
+			   " ---- BEHAVIOR AND LIMITATIONS ---\n\n"
+			   "(1) This command only works if there is a "
+			   "language plugin that dictates\n"
+			   "what constitutes a delimiter pair.\n\n"
+			   "(2) The program will ignore delimiter pairs "
+			   "whose opening and closing \n"
+			   "characters are identical.\n\n"
+			   "(3) The cursor must be inside the block in order "
+			   "to that block \n"
+			   "being detected.\n\n"
+			   "(4) If the cursor is over a closing delimiter, "
+			   "the program will find \n"
+			   "the corresponding opening delimiter.\n\n"
+			   "(5) If the cursor is not over a closing "
+			   "delimiter, the program will find\n"
+			   "the closing delimiter of the block.\n\n"
+			   "(6) If there is a lexer plugin, the program will "
+			   "ignore delimiter pairs\n"
+			   "that are inside of tokens of the types HL_STRING "
+			   "and HL_CHAR.\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "Errors: none \n"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"};
 
 
 // --- THEMES ---
 const cmd themes = {
 	.name = "themes",
-	.description = "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨\n"
-				   "Name: themes\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "Actions: creates a window showing all the "
-				   "availables themes.\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "More: \n\n"
-				   "(1) You can select one of them to use "
-				   "temporarily, pressing SPACE,\n"
-				   "ENTER or TAB\n\n"
-				   "(2) In order to make the change permanent, "
-				   "change the theme in the\n"
-				   "configuration file.\n"
-				   "-------------------------------------------------"
-				   "-----------------\n"
-				   "Errors: any error in reading the theme file will "
-				   "result in the use\n"
-				   "of the default theme from the config file or the "
-				   "editor's default\n"
-				   "theme.\n"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
-				   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"};
+	.usage = "themes",
+	.summary = "List or apply a theme.",
+	.details = "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨\n"
+			   "Name: themes\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "Actions: creates a window showing all the "
+			   "availables themes.\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "More: \n\n"
+			   "(1) You can select one of them to use "
+			   "temporarily, pressing SPACE,\n"
+			   "ENTER or TAB\n\n"
+			   "(2) In order to make the change permanent, "
+			   "change the theme in the\n"
+			   "configuration file.\n"
+			   "-------------------------------------------------"
+			   "-----------------\n"
+			   "Errors: any error in reading the theme file will "
+			   "result in the use\n"
+			   "of the default theme from the config file or the "
+			   "editor's default\n"
+			   "theme.\n"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
+			   "¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"};
 
 
 // --- SYNC ---
 const cmd sync_cmd = {
 	.name = "sync",
-	.description =
+	.usage = "sync",
+	.summary = "Reload current file from disk.",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: sync\n"
@@ -1873,7 +1853,9 @@ const cmd sync_cmd = {
 // --- LUA ---
 const cmd lua = {
 	.name = "lua",
-	.description =
+	.usage = "lua <script> [args...]",
+	.summary = "Run a Lua script (file or internal buffer).",
+	.details =
 		"¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨¨"
 		"¨¨¨¨¨¨\n"
 		"Name: lua\n"
@@ -1897,53 +1879,16 @@ const cmd lua = {
 // --- HELP ---
 const cmd help = {
 	.name = "help",
-	.description =
-		"This is the manual page for the nytor prompt commands.\n\n"
-		"To see what a command does, run \"help command\" at the "
-		"prompt\n"
-		"or \"help\" at prompt and select the desired command.\n\n"
-		"A new file will open containing information about the "
-		"command.\n\n"
-		"Here are all the possible commands:\n\n"
-		"-    help\n"
-		"-    save\n"
-		"-    saveas\n"
-		"-    quit\n"
-		"-    quits\n"
-		"-    quit!\n"
-		"-    find\n"
-		"-    findall\n"
-		"-    block\n"
-		"-    match\n"
-		"-    goto\n"
-		"-    next\n"
-		"-    prev\n"
-		"-    new\n"
-		"-    newi\n"
-		"-    newas\n"
-		"-    close\n"
-		"-    close!\n"
-		"-    open\n"
-		"-    select\n"
-		"-    copy\n"
-		"-    paste\n"
-		"-    comment\n"
-		"-    indent\n"
-		"-    unindent\n"
-		"-    replace\n"
-		"-    insertat\n"
-		"-    append\n"
-		"-    prepend\n"
-		"-    undo\n"
-		"-    redo\n"
-		"-    themes\n"
-		"-    terminal\n"
-		"-    shell\n"
-		"-    show\n"
-		"-    suspend\n"
-		"-    sync\n"
-		"-    lua\n"
-		"\nDon't forget to close this window.",
+	.usage = "help [command]",
+	.summary = "Show prompt command help.",
+	.details =
+		"Shows available commands and command-specific help.\n\n"
+		"Usage:\n"
+		"- help            open a window with the command list\n"
+		"- help <command>  open an internal file with command "
+		"help\n\n"
+		"The list shown by \"help\" is generated from registered "
+		"commands.",
 };
 
 const cmd COMMANDS[] = {
@@ -1952,273 +1897,156 @@ const cmd COMMANDS[] = {
 	open_cmd, openr,	close_cmd, close_forced, copy,
 	paste,	  find,		findall,   themes,		 match,
 	block,	  goto_cmd, prev,	   next,		 select_cmd,
-	indent,	  unindent, comment,   replace,		 insertat,
-	append,	  prepend,	undo,	   redo,		 terminal,
-	shell,	  show,		files,	   set,			 suspend,
-	sync_cmd,
+	indent,	  unindent, comment,   replace,		 undo,
+	redo,	  terminal, shell,	   show,		 files,
+	set,	  suspend,	sync_cmd,
 };
 
 const size_t COMMANDS_COUNT = sizeof(COMMANDS) / sizeof(COMMANDS[0]);
 
 
-// creates an internal file containing the description of a command
-static void handle_help(Editor* editor, char* words[], size_t n)
+static const cmd* cmd_find(const char* name)
 {
-	if (n == 0) {
+	if (!name) {
+		return NULL;
+	}
+
+	for (size_t i = 0; i < COMMANDS_COUNT; i++) {
+		if (strcmp(COMMANDS[i].name, name) == 0) {
+			return &COMMANDS[i];
+		}
+	}
+
+	return NULL;
+}
+
+static void cmd_append_text(
+	char** buf, size_t* len, size_t* cap, const char* text)
+{
+	if (!text) {
 		return;
 	}
 
-	// > help
-	if (n == 1) {
-		WindowOptions options = {
-			.pos_type = WINDOWPOS_CENTRALIZED,
-			.sw = 0.2,
-			.sh = 0.5,
-			.tsize = editor->tsize,
-			.tab_size = editor_get_actual_file(editor)->file.tab_size,
-			.on_select = show_help};
-
-		editor->window = window_new(&options);
-		editor->has_window = 1;
-
-		for (size_t i = 0; i < COMMANDS_COUNT; i++) {
-			u32string cmd_name = u32string_from(COMMANDS[i].name);
-
-			vector_push(&editor->window.content, &cmd_name);
+	size_t n = strlen(text);
+	if (*len + n + 1 > *cap) {
+		while (*len + n + 1 > *cap) {
+			*cap *= 2;
 		}
-	}
-
-	// > help cmd
-	else if (n == 2) {
-		Clipboard cb;
-
-		char buf[128];
-
-		if (strcmp(words[1], help.name) == 0) {
-			cb.text = u32string_from(help.description);
-			sprintf(buf, "manual page");
-		}
-
-		else if (strcmp(words[1], save.name) == 0) {
-			cb.text = u32string_from(save.description);
-			sprintf(buf, "%s man", save.name);
-		}
-
-		else if (strcmp(words[1], quit.name) == 0) {
-			cb.text = u32string_from(quit.description);
-			sprintf(buf, "%s man", quit.name);
-		}
-
-		else if (strcmp(words[1], quits.name) == 0) {
-			cb.text = u32string_from(quits.description);
-			sprintf(buf, "%s man", quits.name);
-		}
-
-
-		else if (strcmp(words[1], quit_forced.name) == 0) {
-			cb.text = u32string_from(quit_forced.description);
-			sprintf(buf, "%s man", quit_forced.name);
-		}
-
-		else if (strcmp(words[1], saveas.name) == 0) {
-			cb.text = u32string_from(saveas.description);
-			sprintf(buf, "%s man", saveas.name);
-		}
-
-		else if (strcmp(words[1], find.name) == 0) {
-			cb.text = u32string_from(find.description);
-			sprintf(buf, "%s man", find.name);
-		}
-
-		else if (strcmp(words[1], findall.name) == 0) {
-			cb.text = u32string_from(findall.description);
-			sprintf(buf, "%s man", findall.name);
-		}
-
-		else if (strcmp(words[1], themes.name) == 0) {
-			cb.text = u32string_from(themes.description);
-			sprintf(buf, "%s man", themes.name);
-		}
-
-		else if (strcmp(words[1], files.name) == 0) {
-			cb.text = u32string_from(files.description);
-			sprintf(buf, "%s man", files.name);
-		}
-
-		else if (strcmp(words[1], match.name) == 0) {
-			cb.text = u32string_from(match.description);
-			sprintf(buf, "%s man", match.name);
-		}
-
-		else if (strcmp(words[1], goto_cmd.name) == 0) {
-			cb.text = u32string_from(goto_cmd.description);
-			sprintf(buf, "%s man", goto_cmd.name);
-		}
-
-		else if (strcmp(words[1], next.name) == 0) {
-			cb.text = u32string_from(next.description);
-			sprintf(buf, "%s man", next.name);
-		}
-
-		else if (strcmp(words[1], prev.name) == 0) {
-			cb.text = u32string_from(prev.description);
-			sprintf(buf, "%s man", prev.name);
-		}
-
-		else if (strcmp(words[1], new.name) == 0) {
-			cb.text = u32string_from(new.description);
-			sprintf(buf, "%s man", new.name);
-		}
-
-		else if (strcmp(words[1], newi.name) == 0) {
-			cb.text = u32string_from(newi.description);
-			sprintf(buf, "%s man", newi.name);
-		}
-
-		else if (strcmp(words[1], newas.name) == 0) {
-			cb.text = u32string_from(newas.description);
-			sprintf(buf, "%s man", newas.name);
-		}
-
-		else if (strcmp(words[1], close_cmd.name) == 0) {
-			cb.text = u32string_from(close_cmd.description);
-			sprintf(buf, "%s man", close_cmd.name);
-		}
-
-		else if (strcmp(words[1], close_forced.name) == 0) {
-			cb.text = u32string_from(close_forced.description);
-			sprintf(buf, "%s man", close_forced.name);
-		}
-
-		else if (strcmp(words[1], open_cmd.name) == 0) {
-			cb.text = u32string_from(open_cmd.description);
-			sprintf(buf, "%s man", open_cmd.name);
-		}
-
-		else if (strcmp(words[1], openr.name) == 0) {
-			cb.text = u32string_from(openr.description);
-			sprintf(buf, "%s man", openr.name);
-		}
-
-		else if (strcmp(words[1], select_cmd.name) == 0) {
-			cb.text = u32string_from(select_cmd.description);
-			sprintf(buf, "%s man", select_cmd.name);
-		}
-
-		else if (strcmp(words[1], copy.name) == 0) {
-			cb.text = u32string_from(copy.description);
-			sprintf(buf, "%s man", copy.name);
-		}
-
-		else if (strcmp(words[1], paste.name) == 0) {
-			cb.text = u32string_from(paste.description);
-			sprintf(buf, "%s man", paste.name);
-		}
-
-		else if (strcmp(words[1], indent.name) == 0) {
-			cb.text = u32string_from(indent.description);
-			sprintf(buf, "%s man", indent.name);
-		}
-
-		else if (strcmp(words[1], unindent.name) == 0) {
-			cb.text = u32string_from(unindent.description);
-			sprintf(buf, "%s man", unindent.name);
-		}
-
-		else if (strcmp(words[1], comment.name) == 0) {
-			cb.text = u32string_from(comment.description);
-			sprintf(buf, "%s man", comment.name);
-		}
-
-		else if (strcmp(words[1], replace.name) == 0) {
-			cb.text = u32string_from(replace.description);
-			sprintf(buf, "%s man", replace.name);
-		}
-
-		else if (strcmp(words[1], insertat.name) == 0) {
-			cb.text = u32string_from(insertat.description);
-			sprintf(buf, "%s man", insertat.name);
-		}
-
-		else if (strcmp(words[1], append.name) == 0) {
-			cb.text = u32string_from(append.description);
-			sprintf(buf, "%s man", append.name);
-		}
-
-		else if (strcmp(words[1], prepend.name) == 0) {
-			cb.text = u32string_from(prepend.description);
-			sprintf(buf, "%s man", prepend.name);
-		}
-
-		else if (strcmp(words[1], undo.name) == 0) {
-			cb.text = u32string_from(undo.description);
-			sprintf(buf, "%s man", undo.name);
-		}
-
-		else if (strcmp(words[1], redo.name) == 0) {
-			cb.text = u32string_from(redo.description);
-			sprintf(buf, "%s man", redo.name);
-		}
-
-		else if (strcmp(words[1], set.name) == 0) {
-			cb.text = u32string_from(set.description);
-			sprintf(buf, "%s man", set.name);
-		}
-
-		else if (strcmp(words[1], terminal.name) == 0) {
-			cb.text = u32string_from(terminal.description);
-			sprintf(buf, "%s man", terminal.name);
-		}
-
-		else if (strcmp(words[1], shell.name) == 0) {
-			cb.text = u32string_from(shell.description);
-			sprintf(buf, "%s man", shell.name);
-		}
-
-		else if (strcmp(words[1], show.name) == 0) {
-			cb.text = u32string_from(show.description);
-			sprintf(buf, "%s man", show.name);
-		}
-
-		else if (strcmp(words[1], suspend.name) == 0) {
-			cb.text = u32string_from(suspend.description);
-			sprintf(buf, "%s man", suspend.name);
-		}
-
-		else if (strcmp(words[1], block.name) == 0) {
-			cb.text = u32string_from(block.description);
-			sprintf(buf, "%s man", block.name);
-		}
-
-		else if (strcmp(words[1], sync_cmd.name) == 0) {
-			cb.text = u32string_from(sync_cmd.description);
-			sprintf(buf, "%s man", sync_cmd.name);
-		}
-
-		else if (strcmp(words[1], lua.name) == 0) {
-			cb.text = u32string_from(lua.description);
-			sprintf(buf, "%s man", lua.name);
-		}
-
-		else {
-			prompt_init(
-				&editor->status_bar, PROMPT_INVALID_ARG, PT_INFO);
-
+		char* grown = realloc(*buf, *cap);
+		if (!grown) {
 			return;
 		}
-
-		editor_create_internal_file(editor, buf, &cb, NULL, 0);
-
-		clipboard_free(&cb);
+		*buf = grown;
 	}
+
+	memcpy(*buf + *len, text, n);
+	*len += n;
+	(*buf)[*len] = '\0';
+}
+
+static char* cmd_format_help_text_alloc(const cmd* command)
+{
+	size_t cap = 1024;
+	size_t len = 0;
+	char* out = malloc(cap);
+	if (!out) {
+		return NULL;
+	}
+	out[0] = '\0';
+
+	cmd_append_text(&out, &len, &cap, "Name\n  ");
+	cmd_append_text(
+		&out, &len, &cap, command->name ? command->name : "");
+	cmd_append_text(&out, &len, &cap, "\n\n");
+
+	if (command->usage && command->usage[0] != '\0') {
+		cmd_append_text(&out, &len, &cap, "Usage\n  ");
+		cmd_append_text(&out, &len, &cap, command->usage);
+		cmd_append_text(&out, &len, &cap, "\n\n");
+	}
+
+	if (command->summary && command->summary[0] != '\0') {
+		cmd_append_text(&out, &len, &cap, "Summary\n  ");
+		cmd_append_text(&out, &len, &cap, command->summary);
+		cmd_append_text(&out, &len, &cap, "\n\n");
+	}
+
+	if (command->details && command->details[0] != '\0') {
+		cmd_append_text(&out, &len, &cap, "Details\n");
+		cmd_append_text(&out, &len, &cap, command->details);
+		if (out[len > 0 ? len - 1 : 0] != '\n') {
+			cmd_append_text(&out, &len, &cap, "\n");
+		}
+	}
+
+	return out;
+}
+
+static u32string cmd_format_help_text(const cmd* command)
+{
+	char* text = cmd_format_help_text_alloc(command);
+	if (!text) {
+		return u32string_from(
+			command->details ? command->details : "");
+	}
+	u32string out = u32string_from(text);
+	free(text);
+	return out;
+}
+
+static void prompt_invalid_command(Editor* editor, const char* name)
+{
+	char msg[256];
+	snprintf(
+		msg,
+		sizeof(msg),
+		"invalid command: \"%s\". use \"help\" to list commands",
+		name ? name : "");
+	prompt_init(&editor->status_bar, msg, PT_INFO);
+}
+
+static void
+prompt_insufficient_args(Editor* editor, const cmd* command)
+{
+	char msg[320];
+	if (command && command->usage && command->usage[0] != '\0') {
+		snprintf(
+			msg,
+			sizeof(msg),
+			"insufficient arguments. usage: %s",
+			command->usage);
+	}
+	else {
+		snprintf(msg, sizeof(msg), "%s", PROMPT_INSUFFICIENT_ARGS);
+	}
+	prompt_init(&editor->status_bar, msg, PT_INFO);
+}
+
+static void
+prompt_invalid_arg_usage(Editor* editor, const cmd* command)
+{
+	char msg[320];
+	if (command && command->usage && command->usage[0] != '\0') {
+		snprintf(
+			msg,
+			sizeof(msg),
+			"invalid argument. usage: %s",
+			command->usage);
+	}
+	else {
+		snprintf(msg, sizeof(msg), "%s", PROMPT_INVALID_ARG);
+	}
+	prompt_init(&editor->status_bar, msg, PT_INFO);
 }
 
 
-// editor_handle_cmd splits the string passed
-// to the prompt; however, there are some
-// commands where it is necessary to join
-// those words back into a single string
-// considering the PATTERN FORMAT
+/// @brief Allow reading strings like "a b c" as a single word
+///
+/// @param words Array of strings
+/// @param count size of words
+/// @param[out] Output, must be freed later
+///
+/// @return Negative indicates failure
 static int words_to_u8string(
 	Editor* editor,
 	char** words,
@@ -2287,6 +2115,14 @@ static int words_to_u8string(
 	}
 }
 
+
+/// @brief Allow expansion of ~ into $HOME
+///
+/// @param words Array of strings
+/// @param count Size of words
+/// @param[out] Output, must be freed
+///
+/// @return Indicates failure
 static int
 words_to_path(Editor* editor, char** words, size_t count, char** path)
 {
@@ -2308,7 +2144,11 @@ words_to_path(Editor* editor, char** words, size_t count, char** path)
 }
 
 
-// SHELL helper
+/// @brief Run a shell command
+///
+/// @param cmd Entire command, including its arguments
+/// @param[out] cb Where the command's output and error will
+///    be stored
 static void
 run_extern_command(Editor* editor, const char* cmd, Clipboard* cb)
 {
@@ -2359,6 +2199,14 @@ run_extern_command(Editor* editor, const char* cmd, Clipboard* cb)
 
 #define MAX_WORDS_LENGTH 256
 
+
+/// @brief Split a string in words, preserving quoted strings
+///
+/// @param command String being splited
+/// @param[out] words Output, pre-allocated
+/// @param capacity Max size of words
+///
+/// @return Effective number of strings in words
 static size_t
 split_command_words(char* command, char** words, size_t capacity)
 {
@@ -2399,6 +2247,9 @@ split_command_words(char* command, char** words, size_t capacity)
 	return count;
 }
 
+
+/// @brief Create a array of strings, containing the arguments
+/// passed by the prompt cmd to a script
 static int lua_command_arguments(
 	char** words, size_t first, size_t count, char*** out, int* argc)
 {
@@ -2484,6 +2335,8 @@ static void free_lua_command_arguments(char** args, int argc)
 	free(args);
 }
 
+
+/// @brief Find a file by filename
 static EditorFile*
 find_editor_file_by_name(Editor* editor, const char* name)
 {
@@ -2518,6 +2371,8 @@ find_editor_file_by_name(Editor* editor, const char* name)
 	return NULL;
 }
 
+
+/// @brief Convert the content of a file into a single string
 static char* editor_file_source(Editor* editor, EditorFile* ef)
 {
 	if (ef->type == EDITOR_FILE_PROTOTYPE) {
@@ -2526,6 +2381,11 @@ static char* editor_file_source(Editor* editor, EditorFile* ef)
 
 		int ret =
 			editor_file_open(ef, &editor->lang_plugins_data, &result);
+
+		if (ret < 0) {
+			prompt_init(
+				&editor->status_bar, result_reason(&result), PT_INFO);
+		}
 
 		result_free(&result);
 
@@ -2582,6 +2442,81 @@ static char* editor_file_source(Editor* editor, EditorFile* ef)
 	return source;
 }
 
+/// @brief Create an internal file containing the description of
+/// a command
+static void handle_help(Editor* editor, char* words[], size_t n)
+{
+	if (n == 0) {
+		return;
+	}
+
+	/* > help */
+	if (n == 1) {
+		WindowOptions options = {
+			.pos_type = WINDOWPOS_CENTRALIZED,
+			.sw = 0.45,
+			.sh = 0.6,
+			.tsize = editor->tsize,
+			.tab_size = editor_get_actual_file(editor)->file.tab_size,
+			.on_select = show_help};
+
+		editor->window = window_new(&options);
+		editor->has_window = 1;
+
+		for (size_t i = 0; i < COMMANDS_COUNT; i++) {
+			char line[320];
+			const cmd* c = &COMMANDS[i];
+			if (c->summary && c->summary[0] != '\0') {
+				snprintf(
+					line,
+					sizeof(line),
+					"%-10s - %s",
+					c->name,
+					c->summary);
+			}
+			else {
+				snprintf(line, sizeof(line), "%s", c->name);
+			}
+			u32string cmd_name = u32string_from(line);
+			vector_push(&editor->window.content, &cmd_name);
+		}
+	}
+
+	/* > help cmd */
+	else if (n == 2) {
+		const cmd* command = cmd_find(words[1]);
+		if (!command) {
+			prompt_invalid_command(editor, words[1]);
+			return;
+		}
+
+		Clipboard cb;
+		char buf[128];
+		cb.text = cmd_format_help_text(command);
+		if (strcmp(command->name, help.name) == 0) {
+			sprintf(buf, "manual page");
+		}
+		else {
+			snprintf(buf, sizeof(buf), "%s man", command->name);
+		}
+
+		Result result;
+		result_init(&result);
+
+		int ret =
+			editor_create_internal_file(editor, buf, &cb, &result);
+
+		if (ret < 0) {
+			prompt_init(
+				&editor->status_bar, result_reason(&result), PT_INFO);
+		}
+
+		result_free(&result);
+
+		clipboard_free(&cb);
+	}
+}
+
 // --- EDITOR_HANDLE_CMD --- aka THE MONSTER
 int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 {
@@ -2591,19 +2526,19 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 	char* words[MAX_WORDS_LENGTH];
 	size_t n = 0;
 
+	Result result;
+	result_init(&result);
+
 	// split on whitespace while keeping quoted strings intact.
 	n = split_command_words(cmd, words, MAX_WORDS_LENGTH);
 	if (n == 0) {
 		goto cleanup;
 	}
 
-	/// --- LUA ---
+	// --- LUA ---
 	if (n > 0 && strcmp(words[0], "lua") == 0) {
 		if (n < 2) {
-			prompt_init(
-				&editor->status_bar,
-				PROMPT_INSUFFICIENT_ARGS,
-				PT_INFO);
+			prompt_insufficient_args(editor, &lua);
 		}
 
 		else {
@@ -2613,8 +2548,7 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 
 			if (lua_command_arguments(words, 2, n, &args, &argc) < 0)
 			{
-				prompt_init(
-					&editor->status_bar, PROMPT_INVALID_ARG, PT_INFO);
+				prompt_invalid_arg_usage(editor, &lua);
 
 				goto cleanup;
 			}
@@ -2660,15 +2594,21 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 	}
 
 
-	/// --- SAVE ---
+	// --- SAVE ---
 	if (strcmp(words[0], save.name) == 0) {
-		editor_save_file(editor, editor->actual_file_index, NULL, 1);
+		int ret = editor_save_file(
+			editor, editor->actual_file_index, &result);
+
+		if (ret < 0) {
+			prompt_init(
+				&editor->status_bar, result_reason(&result), PT_INFO);
+		}
 
 		goto cleanup;
 	}
 
 
-	/// --- SAVEAS ---
+	// --- SAVEAS ---
 	if (strcmp(words[0], saveas.name) == 0) {
 		if (editor_get_actual_file(editor)->readonly) {
 			prompt_init(
@@ -2678,7 +2618,7 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 		}
 
 		if (n == 1) {
-			prompt_init(&editor->status_bar, PROMPT_NO_ARGS, PT_INFO);
+			prompt_insufficient_args(editor, &saveas);
 
 			goto cleanup;
 		}
@@ -2694,17 +2634,15 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 
 		const char* new_name = expanded_saveas;
 
-		Result result;
-		result_init(&result);
-
 		if (editor_set_file_name(
 				editor,
 				new_name,
 				editor->actual_file_index,
-				&result,
-				1) < 0)
+				&result) < 0)
 		{
-			result_free(&result);
+			prompt_init(
+				&editor->status_bar, result_reason(&result), PT_INFO);
+
 			goto cleanup;
 		}
 
@@ -2726,33 +2664,43 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 
 		editor_create_syntax(editor);
 
-		editor_save_file(
-			editor, editor->actual_file_index, &result, 1);
+		int ret = editor_save_file(
+			editor, editor->actual_file_index, &result);
+
+		if (ret < 0) {
+			prompt_init(
+				&editor->status_bar, result_reason(&result), PT_INFO);
+
+			goto cleanup;
+		}
 
 		editor_prompt_init(editor);
-
-		result_free(&result);
 
 		goto cleanup;
 	}
 
 
-	/// --- QUIT ---
+	// --- QUIT ---
 	if (strcmp(words[0], quit.name) == 0) {
 		free(cmd);
-		int ret = editor_quit(editor, NULL, 0);
+		int ret = editor_quit(editor, &result);
 
 		if (ret == 0) {
+			result_free(&result);
 			return -1; // -1 == quit the program
 		}
 
 		else {
+			prompt_init(
+				&editor->status_bar, result_reason(&result), PT_INFO);
+
+			result_free(&result);
 			return 0;
 		}
 	}
 
 
-	/// --- QUITS ---
+	// --- QUITS ---
 	if (strcmp(words[0], quits.name) == 0) {
 		free(cmd);
 
@@ -2764,27 +2712,36 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 			}
 
 			if (ef->file.dirty && ef->file.filename) {
-				if (editor_save_file(editor, i, NULL, 0) < 0) {
+				if (editor_save_file(editor, i, &result) < 0) {
+					prompt_init(
+						&editor->status_bar,
+						result_reason(&result),
+						PT_INFO);
+
+					result_free(&result);
 					return 0;
 				}
 			}
 		}
 
+		result_free(&result);
+
 		return -1; // -1 == quit the program
 	}
 
 
-	/// --- QUIT! ---
+	// --- QUIT! ---
 	if (strcmp(words[0], quit_forced.name) == 0) {
 		free(cmd);
+		result_free(&result);
 		return -1;
 	}
 
 
-	/// --- FIND ---
+	// --- FIND ---
 	if (strncmp(words[0], find.name, strlen(find.name)) == 0) {
 		if (n == 1) {
-			prompt_init(&editor->status_bar, PROMPT_NO_ARGS, PT_INFO);
+			prompt_insufficient_args(editor, &find);
 
 			goto cleanup;
 		}
@@ -2792,8 +2749,7 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 		if (strlen(words[0]) > strlen(find.name) &&
 			strcmp(words[0], findall.name) != 0)
 		{
-			prompt_init(
-				&editor->status_bar, PROMPT_INVALID_COMMAND, PT_INFO);
+			prompt_invalid_command(editor, words[0]);
 
 			goto cleanup;
 		}
@@ -2823,7 +2779,7 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 		goto cleanup;
 	}
 
-	/// --- MATCH ---
+	// --- MATCH ---
 	if (strcmp(words[0], match.name) == 0) {
 		editor_match(editor);
 
@@ -2831,7 +2787,7 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 	}
 
 
-	/// --- GOTO ---
+	// --- GOTO ---
 	if (strcmp(words[0], goto_cmd.name) == 0) {
 		if (n == 1) {
 			editor_cursor_move(editor, (Position){0, 0});
@@ -2846,8 +2802,7 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 
 		// goto a file
 		if (end == words[1] || *end != '\0') {
-			prompt_init(
-				&editor->status_bar, PROMPT_INVALID_ARG, PT_INFO);
+			prompt_invalid_arg_usage(editor, &goto_cmd);
 
 			goto cleanup;
 
@@ -2902,34 +2857,49 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 	}
 
 
-	/// --- NEXT ---
+	// --- NEXT ---
 	if (strcmp(words[0], next.name) == 0) {
-		editor_change_next_file(editor, NULL, 0);
+		int ret = editor_change_next_file(editor, &result);
+
+		if (ret < 0) {
+			prompt_init(
+				&editor->status_bar, result_reason(&result), PT_INFO);
+		}
 
 		goto cleanup;
 	}
 
 
-	/// --- PREV ---
+	// --- PREV ---
 	if (strcmp(words[0], prev.name) == 0) {
-		editor_change_prev_file(editor, NULL, 0);
+		int ret = editor_change_prev_file(editor, &result);
+
+		if (ret < 0) {
+			prompt_init(
+				&editor->status_bar, result_reason(&result), PT_INFO);
+		}
 
 		goto cleanup;
 	}
 
 
-	/// --- NEW ---
+	// --- NEW ---
 	if (strcmp(words[0], new.name) == 0) {
-		editor_create_new_file(editor, 0, NULL, 0);
+		int ret = editor_create_new_file(editor, 0, &result);
+
+		if (ret < 0) {
+			prompt_init(
+				&editor->status_bar, result_reason(&result), PT_INFO);
+		}
 
 		goto cleanup;
 	}
 
 
-	/// --- NEWAS ---
+	// --- NEWAS ---
 	if (strcmp(words[0], newas.name) == 0) {
 		if (n == 1) {
-			prompt_init(&editor->status_bar, PROMPT_NO_ARGS, PT_INFO);
+			prompt_insufficient_args(editor, &newas);
 
 			goto cleanup;
 		}
@@ -2971,11 +2941,15 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 			goto cleanup;
 		}
 
-		if (editor_create_new_file(editor, 0, NULL, 0) < 0) {
+		if (editor_create_new_file(editor, 0, &result) < 0) {
+			prompt_init(
+				&editor->status_bar, result_reason(&result), PT_INFO);
+
 			file_name_free(&prepared_name);
 			free(path);
 			goto cleanup;
 		}
+
 		file_set_name_take(
 			&editor_get_actual_file(editor)->file, &prepared_name);
 		editor_get_actual_file(editor)->internal = 0;
@@ -2997,10 +2971,10 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 	}
 
 
-	/// --- NEWI ---
+	// --- NEWI ---
 	if (strcmp(words[0], newi.name) == 0) {
 		if (n == 1) {
-			prompt_init(&editor->status_bar, PROMPT_NO_ARGS, PT_INFO);
+			prompt_insufficient_args(editor, &newi);
 
 			goto cleanup;
 		}
@@ -3013,12 +2987,13 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 		}
 
 		ret =
-			editor_create_internal_file(editor, path, NULL, NULL, 0);
+			editor_create_internal_file(editor, path, NULL, &result);
 
 		free(path);
 
 		if (ret < 0) {
-			prompt_init(&editor->status_bar, PROMPT_FAILED, PT_INFO);
+			prompt_init(
+				&editor->status_bar, result_reason(&result), PT_INFO);
 
 			goto cleanup;
 		}
@@ -3029,18 +3004,30 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 	}
 
 
-	/// --- CLOSE ---
+	// --- CLOSE ---
 	if (strcmp(words[0], close_cmd.name) == 0) {
+		int ret = 0;
+
 		if (n == 1) {
-			editor_close_file(
-				editor, editor->actual_file_index, NULL, 0);
+			ret = editor_close_file(
+				editor, editor->actual_file_index, &result);
+
+			if (ret < 0) {
+				prompt_init(
+					&editor->status_bar,
+					result_reason(&result),
+					PT_INFO);
+			}
+
 			goto cleanup;
 		}
 
 		char* path;
-		int ret = words_to_path(editor, words + 1, n - 1, &path);
+		ret = words_to_path(editor, words + 1, n - 1, &path);
 
 		if (ret < 0) {
+			prompt_init(&editor->status_bar, PROMPT_FAILED, PT_INFO);
+
 			goto cleanup;
 		}
 
@@ -3061,24 +3048,37 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 			goto cleanup;
 		}
 
-		editor_close_file(editor, index, NULL, 0);
+		ret = editor_close_file(editor, index, &result);
+
+		if (ret < 0) {
+			prompt_init(
+				&editor->status_bar, result_reason(&result), PT_INFO);
+		}
 
 		goto cleanup;
 	}
 
 
-	/// --- CLOSE! ---
+	// --- CLOSE! ---
 	if (strcmp(words[0], close_forced.name) == 0) {
+		int ret = 0;
 		if (n == 1) {
-			editor_close_file_forced(
-				editor, editor->actual_file_index, NULL, 0);
+			ret = editor_close_file_forced(
+				editor, editor->actual_file_index, &result);
+			if (ret < 0) {
+				prompt_init(
+					&editor->status_bar,
+					result_reason(&result),
+					PT_INFO);
+			}
 			goto cleanup;
 		}
 
 		char* path;
-		int ret = words_to_path(editor, words + 1, n - 1, &path);
+		ret = words_to_path(editor, words + 1, n - 1, &path);
 
 		if (ret < 0) {
+			prompt_init(&editor->status_bar, PROMPT_FAILED, PT_INFO);
 			goto cleanup;
 		}
 
@@ -3099,21 +3099,23 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 			goto cleanup;
 		}
 
-		editor_close_file_forced(editor, index, NULL, 0);
+		ret = editor_close_file_forced(editor, index, &result);
+
+		if (ret < 0) {
+			prompt_init(
+				&editor->status_bar, result_reason(&result), PT_INFO);
+		}
 
 		goto cleanup;
 	}
 
 
-	/// --- OPEN ---
+	// --- OPEN ---
 	if (strncmp(words[0], open_cmd.name, strlen(open_cmd.name)) == 0)
 	{
 		if (strlen(words[0]) > strlen(open_cmd.name)) {
 			if (strcmp(words[0], openr.name) != 0) {
-				prompt_init(
-					&editor->status_bar,
-					PROMPT_INVALID_COMMAND,
-					PT_INFO);
+				prompt_invalid_command(editor, words[0]);
 
 				goto cleanup;
 			}
@@ -3179,6 +3181,8 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 		int ret = words_to_path(editor, words + 1, n - 1, &path);
 
 		if (ret < 0) {
+			prompt_init(&editor->status_bar, PROMPT_FAILED, PT_INFO);
+
 			goto cleanup;
 		}
 
@@ -3191,11 +3195,17 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 		}
 
 		if (index >= 0) {
-			editor_change_actual_file(editor, index, NULL, 0);
+			ret = editor_change_actual_file(editor, index, &result);
 		}
 
 		else {
-			editor_open_file(editor, path, openas_readonly, NULL, 0);
+			ret = editor_open_file(
+				editor, path, openas_readonly, &result);
+		}
+
+		if (ret < 0) {
+			prompt_init(
+				&editor->status_bar, result_reason(&result), PT_INFO);
 		}
 
 		free(path);
@@ -3204,7 +3214,7 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 	}
 
 
-	/// --- SELECT ---
+	// --- SELECT ---
 	if (strcmp(words[0], select_cmd.name) == 0) {
 		if (n == 1) {
 			editor_start_and_create_selection(editor);
@@ -3280,10 +3290,7 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 
 		if (strcmp(arg, "lines") == 0) {
 			if (n < 4) {
-				prompt_init(
-					&editor->status_bar,
-					PROMPT_INSUFFICIENT_ARGS,
-					PT_INFO);
+				prompt_insufficient_args(editor, &select_cmd);
 
 				goto cleanup;
 			}
@@ -3292,8 +3299,7 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 			long y1 = strtol(words[2], &end, 10);
 
 			if (end == words[2] || *end != '\0') {
-				prompt_init(
-					&editor->status_bar, PROMPT_INVALID_ARG, PT_INFO);
+				prompt_invalid_arg_usage(editor, &select_cmd);
 
 				goto cleanup;
 			}
@@ -3301,8 +3307,7 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 			long y2 = strtol(words[3], &end, 10);
 
 			if (end == words[3] || *end != '\0') {
-				prompt_init(
-					&editor->status_bar, PROMPT_INVALID_ARG, PT_INFO);
+				prompt_invalid_arg_usage(editor, &select_cmd);
 
 				goto cleanup;
 			}
@@ -3372,210 +3377,71 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 	}
 
 
-	/// --- COPY ---
+	// --- COPY ---
 	if (strcmp(words[0], copy.name) == 0) {
-		editor_copy_selection(editor, NULL, 1);
+		int ret = editor_copy_selection(editor, &result);
+
+		if (ret < 0) {
+			prompt_init(
+				&editor->status_bar, result_reason(&result), PT_INFO);
+		}
 
 		goto cleanup;
 	}
 
 
-	/// --- PASTE ---
+	// --- PASTE ---
 	if (strcmp(words[0], paste.name) == 0) {
-		editor_paste_clipboard(editor, NULL, 1);
+		int ret = editor_paste_clipboard(editor, &result);
+
+		if (ret < 0) {
+			prompt_init(
+				&editor->status_bar, result_reason(&result), PT_INFO);
+		}
 
 		goto cleanup;
 	}
 
 
-	/// --- INDENT ---
+	// --- INDENT ---
 	if (strcmp(words[0], indent.name) == 0) {
-		editor_indent_selection_or_line(editor, NULL, 0);
+		int ret = editor_indent_selection_or_line(editor, &result);
+
+		if (ret < 0) {
+			prompt_init(
+				&editor->status_bar, result_reason(&result), PT_INFO);
+		}
 
 		goto cleanup;
 	}
 
 
-	/// --- UNINDENT ---
+	// --- UNINDENT ---
 	if (strcmp(words[0], unindent.name) == 0) {
-		editor_unindent_selection_or_line(editor, NULL, 0);
+		int ret = editor_unindent_selection_or_line(editor, &result);
+
+		if (ret < 0) {
+			prompt_init(
+				&editor->status_bar, result_reason(&result), PT_INFO);
+		}
 
 		goto cleanup;
 	}
 
 
-	/// --- COMMENT ---
+	// --- COMMENT ---
 	if (strcmp(words[0], comment.name) == 0) {
-		editor_comment_line_or_selection(editor, NULL, 0);
+		int ret = editor_comment_line_or_selection(editor, &result);
+
+		if (ret < 0) {
+			prompt_init(
+				&editor->status_bar, result_reason(&result), PT_INFO);
+		}
 
 		goto cleanup;
 	}
 
-
-	/// --- INSERTAT ---
-	if (strcmp(words[0], insertat.name) == 0) {
-		if (editor_get_actual_file(editor)->readonly) {
-			prompt_init(
-				&editor->status_bar, PROMPT_READONLY, PT_INFO);
-
-			goto cleanup;
-		}
-
-		if (n < 3) {
-			prompt_init(
-				&editor->status_bar,
-				PROMPT_INSUFFICIENT_ARGS,
-				PT_INFO);
-
-			goto cleanup;
-		}
-
-		InsertAtType type;
-
-		if (strcmp(words[1], "cursor") == 0) {
-			type = INSERTAT_CURSOR;
-		}
-
-		else if (strcmp(words[1], "start") == 0) {
-			type = INSERTAT_START;
-		}
-
-		else if (strcmp(words[1], "end") == 0) {
-			type = INSERTAT_END;
-		}
-
-		else {
-			prompt_init(
-				&editor->status_bar, PROMPT_INVALID_ARG, PT_INFO);
-
-			goto cleanup;
-		}
-
-		char* pattern_text;
-
-		if (words_to_u8string(
-				editor, words + 2, n - 2, &pattern_text) < 0)
-		{
-			prompt_init(&editor->status_bar, PROMPT_FAILED, PT_INFO);
-
-			goto cleanup;
-		}
-
-		u32string pattern = u32string_from(pattern_text);
-		free(pattern_text);
-
-		if (u32string_is_empty(&pattern)) {
-			u32string_free(&pattern);
-			prompt_init(
-				&editor->status_bar, PROMPT_EMPTY_STRING, PT_INFO);
-			goto cleanup;
-		}
-
-		if (editor_insert_pattern_at(
-				editor, &pattern, type, NULL, 0) < 0)
-		{
-			prompt_init(&editor->status_bar, PROMPT_FAILED, PT_INFO);
-		}
-
-		u32string_free(&pattern);
-		goto cleanup;
-	}
-
-	/// --- APPEND ---
-	if (strcmp(words[0], append.name) == 0) {
-		if (editor_get_actual_file(editor)->readonly) {
-			prompt_init(
-				&editor->status_bar, PROMPT_READONLY, PT_INFO);
-
-			goto cleanup;
-		}
-
-		if (n == 1) {
-			prompt_init(
-				&editor->status_bar,
-				PROMPT_INSUFFICIENT_ARGS,
-				PT_INFO);
-
-			goto cleanup;
-		}
-
-		char* pattern_text;
-
-		if (words_to_u8string(
-				editor, words + 1, n - 1, &pattern_text) < 0)
-		{
-			prompt_init(&editor->status_bar, PROMPT_FAILED, PT_INFO);
-
-			goto cleanup;
-		}
-
-		u32string pattern = u32string_from(pattern_text);
-		free(pattern_text);
-
-		if (u32string_is_empty(&pattern)) {
-			u32string_free(&pattern);
-			prompt_init(
-				&editor->status_bar, PROMPT_EMPTY_STRING, PT_INFO);
-			goto cleanup;
-		}
-
-		if (editor_append_pattern(editor, &pattern, NULL, 0) < 0) {
-			prompt_init(&editor->status_bar, PROMPT_FAILED, PT_INFO);
-		}
-
-		u32string_free(&pattern);
-		goto cleanup;
-	}
-
-
-	/// --- PREPEND ---
-	if (strcmp(words[0], prepend.name) == 0) {
-		if (editor_get_actual_file(editor)->readonly) {
-			prompt_init(
-				&editor->status_bar, PROMPT_READONLY, PT_INFO);
-
-			goto cleanup;
-		}
-
-		if (n == 1) {
-			prompt_init(
-				&editor->status_bar,
-				PROMPT_INSUFFICIENT_ARGS,
-				PT_INFO);
-
-			goto cleanup;
-		}
-
-		char* pattern_text;
-
-		if (words_to_u8string(
-				editor, words + 1, n - 1, &pattern_text) < 0)
-		{
-			prompt_init(&editor->status_bar, PROMPT_FAILED, PT_INFO);
-
-			goto cleanup;
-		}
-
-		u32string pattern = u32string_from(pattern_text);
-		free(pattern_text);
-
-		if (u32string_is_empty(&pattern)) {
-			u32string_free(&pattern);
-			prompt_init(
-				&editor->status_bar, PROMPT_EMPTY_STRING, PT_INFO);
-			goto cleanup;
-		}
-
-		if (editor_prepend_pattern(editor, &pattern, NULL, 0) < 0) {
-			prompt_init(&editor->status_bar, PROMPT_FAILED, PT_INFO);
-		}
-
-		u32string_free(&pattern);
-		goto cleanup;
-	}
-
-
-	/// --- REPLACE ---
+	// --- REPLACE ---
 	if (strcmp(words[0], replace.name) == 0) {
 		if (editor_get_actual_file(editor)->readonly) {
 			prompt_init(
@@ -3585,10 +3451,7 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 		}
 
 		if (n == 1) {
-			prompt_init(
-				&editor->status_bar,
-				PROMPT_INSUFFICIENT_ARGS,
-				PT_INFO);
+			prompt_insufficient_args(editor, &replace);
 
 			goto cleanup;
 		}
@@ -3615,9 +3478,7 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 				if (strjoin(words + 2, n - 2, &joined_text, " ") < 0)
 				{
 					prompt_init(
-						&editor->status_bar,
-						"internal error",
-						PT_INFO);
+						&editor->status_bar, PROMPT_FAILED, PT_INFO);
 
 					u32string_free(&pattern);
 					goto cleanup;
@@ -3649,7 +3510,7 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 
 			if (strjoin(words + 1, n - 1, &joined_args, " ") < 0) {
 				prompt_init(
-					&editor->status_bar, "internal error", PT_INFO);
+					&editor->status_bar, PROMPT_FAILED, PT_INFO);
 
 				goto cleanup;
 			}
@@ -3754,7 +3615,15 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 				goto cleanup;
 			}
 
-			editor_replace_pattern(editor, &pattern, &text, NULL, 0);
+			int ret = editor_replace_pattern(
+				editor, &pattern, &text, &result);
+
+			if (ret < 0) {
+				prompt_init(
+					&editor->status_bar,
+					result_reason(&result),
+					PT_INFO);
+			}
 
 			u32string_free(&pattern);
 			u32string_free(&text);
@@ -3774,8 +3643,15 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 				goto cleanup;
 			}
 
-			editor_replace_within_selection(
-				editor, &pattern, &text, NULL, 0);
+			int ret = editor_replace_within_selection(
+				editor, &pattern, &text, &result);
+
+			if (ret < 0) {
+				prompt_init(
+					&editor->status_bar,
+					result_reason(&result),
+					PT_INFO);
+			}
 
 			u32string_free(&pattern);
 			u32string_free(&text);
@@ -3785,7 +3661,7 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 	}
 
 
-	/// --- UNDO ---
+	// --- UNDO ---
 	if (strcmp(words[0], undo.name) == 0) {
 		if (editor_get_actual_file(editor)->readonly) {
 			prompt_init(
@@ -3795,7 +3671,15 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 		}
 
 		if (n == 1) {
-			editor_undo(editor, NULL, 0);
+			int ret = editor_undo(editor, &result);
+
+			if (ret < 0) {
+				prompt_init(
+					&editor->status_bar,
+					result_reason(&result),
+					PT_INFO);
+			}
+
 			goto cleanup;
 		}
 
@@ -3808,13 +3692,13 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 			goto cleanup;
 		}
 
-		prompt_init(&editor->status_bar, PROMPT_INVALID_ARG, PT_INFO);
+		prompt_invalid_arg_usage(editor, &undo);
 
 		goto cleanup;
 	}
 
 
-	/// --- REDO ---
+	// --- REDO ---
 	if (strcmp(words[0], redo.name) == 0) {
 		if (editor_get_actual_file(editor)->readonly) {
 			prompt_init(
@@ -3824,7 +3708,15 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 		}
 
 		if (n == 1) {
-			editor_redo(editor, NULL, 0);
+			int ret = editor_redo(editor, &result);
+
+			if (ret < 0) {
+				prompt_init(
+					&editor->status_bar,
+					result_reason(&result),
+					PT_INFO);
+			}
+
 			goto cleanup;
 		}
 
@@ -3835,19 +3727,16 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 			goto cleanup;
 		}
 
-		prompt_init(&editor->status_bar, PROMPT_INVALID_ARG, PT_INFO);
+		prompt_invalid_arg_usage(editor, &redo);
 
 		goto cleanup;
 	}
 
 
-	/// --- SET ---
+	// --- SET ---
 	if (strcmp(words[0], set.name) == 0) {
 		if (n == 1) {
-			prompt_init(
-				&editor->status_bar,
-				PROMPT_INSUFFICIENT_ARGS,
-				PT_INFO);
+			prompt_insufficient_args(editor, &set);
 
 			goto cleanup;
 		}
@@ -3886,10 +3775,7 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 
 		if (strcmp(arg, "perm") == 0) {
 			if (n == 2) {
-				prompt_init(
-					&editor->status_bar,
-					PROMPT_INSUFFICIENT_ARGS,
-					PT_INFO);
+				prompt_insufficient_args(editor, &set);
 
 				goto cleanup;
 			}
@@ -3924,10 +3810,7 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 
 		if (strcmp(arg, "indent") == 0) {
 			if (n == 2) {
-				prompt_init(
-					&editor->status_bar,
-					PROMPT_INSUFFICIENT_ARGS,
-					PT_INFO);
+				prompt_insufficient_args(editor, &set);
 
 				goto cleanup;
 			}
@@ -3991,21 +3874,23 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 	}
 
 
-	/// --- TERMINAL ---
+	// --- TERMINAL ---
 	if (strcmp(words[0], terminal.name) == 0) {
-		editor_open_terminal(editor, NULL, 0);
+		int ret = editor_open_terminal(editor, &result);
+
+		if (ret < 0) {
+			prompt_init(
+				&editor->status_bar, result_reason(&result), PT_INFO);
+		}
 
 		goto cleanup;
 	}
 
 
-	/// --- SHELL ---
+	// --- SHELL ---
 	if (strcmp(words[0], shell.name) == 0) {
 		if (n == 1) {
-			prompt_init(
-				&editor->status_bar,
-				PROMPT_INSUFFICIENT_ARGS,
-				PT_INFO);
+			prompt_insufficient_args(editor, &shell);
 
 			goto cleanup;
 		}
@@ -4033,14 +3918,14 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 
 		free(command);
 
-		if (editor_create_new_file(editor, 0, NULL, 0) < 0) {
+		if (editor_create_new_file(editor, 0, &result) < 0) {
+			prompt_init(
+				&editor->status_bar, result_reason(&result), PT_INFO);
+
 			file_name_free(&shell_name);
 			clipboard_free(&cb);
 			goto cleanup;
 		}
-
-		Result result;
-		result_init(&result);
 
 		int paste_ret = file_paste_clipboard(
 			&editor_get_actual_file(editor)->file,
@@ -4052,13 +3937,10 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 			prompt_init(
 				&editor->status_bar, result_reason(&result), PT_INFO);
 
-			result_free(&result);
 			clipboard_free(&cb);
 			file_name_free(&shell_name);
 			goto cleanup;
 		}
-
-		result_free(&result);
 
 		// editor_cursor_move(editor, POS_ZERO);
 
@@ -4079,13 +3961,10 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 	}
 
 
-	/// --- SHOW ----
+	// --- SHOW ----
 	if (strcmp(words[0], "show") == 0) {
 		if (n == 1) {
-			prompt_init(
-				&editor->status_bar,
-				PROMPT_INSUFFICIENT_ARGS,
-				PT_INFO);
+			prompt_insufficient_args(editor, &show);
 
 			goto cleanup;
 		}
@@ -4139,7 +4018,7 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 	}
 
 
-	/// --- FILES ---
+	// --- FILES ---
 	if (strcmp(words[0], files.name) == 0) {
 		WindowOptions options = {
 			.pos_type = WINDOWPOS_CENTRALIZED,
@@ -4205,7 +4084,7 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 	}
 
 
-	/// --- SUSPEND ---
+	// --- SUSPEND ---
 	if (strcmp(words[0], suspend.name) == 0) {
 		editor->suspend = 1;
 
@@ -4213,7 +4092,7 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 	}
 
 
-	/// --- BLOCK ---
+	// --- BLOCK ---
 	if (strcmp(words[0], block.name) == 0) {
 		int found = editor_find_actual_block(editor);
 
@@ -4243,7 +4122,7 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 	}
 
 
-	/// --- THEMES ---
+	// --- THEMES ---
 	if (strcmp(words[0], themes.name) == 0) {
 		WindowOptions options = {
 			.pos_type = WINDOWPOS_CENTRALIZED,
@@ -4315,12 +4194,9 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 	}
 
 
-	/// --- SYNC ---
+	// --- SYNC ---
 	if (strcmp(words[0], sync_cmd.name) == 0) {
 		if (!editor_get_actual_file(editor)->new_file) {
-			Result result;
-			result_init(&result);
-
 			int ret = editor_file_sync(
 				editor_get_actual_file(editor), &result);
 
@@ -4333,8 +4209,6 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 					result_reason(&result),
 					PT_INFO);
 			}
-
-			result_free(&result);
 		}
 
 		else {
@@ -4348,14 +4222,14 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 	}
 
 
-	/// --- HELP ---
+	// --- HELP ---
 	if (strcmp(words[0], help.name) == 0) {
 		handle_help(editor, words, n);
 
 		goto cleanup;
 	}
 
-	/// --- LUA PLUGIN COMMAND ---
+	// --- LUA PLUGIN COMMAND ---
 	char plugin_path[PATH_MAX_LENGTH];
 
 	if (lua_plugin_find(words[0], plugin_path, sizeof(plugin_path))) {
@@ -4387,10 +4261,11 @@ int editor_handle_cmd(Editor* editor, const u32string* u32_cmd)
 	}
 
 
-	prompt_init(&editor->status_bar, PROMPT_INVALID_COMMAND, PT_INFO);
+	prompt_invalid_command(editor, words[0]);
 
 cleanup:
 	free(expanded_saveas);
 	free(cmd);
+	result_free(&result);
 	return 0;
 }

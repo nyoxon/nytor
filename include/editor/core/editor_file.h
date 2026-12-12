@@ -54,6 +54,8 @@
 #define EDITOR_FILE_H
 
 #include <sys/types.h>
+#include <sys/stat.h>
+#include <time.h>
 
 #include "util/types/stack.h"
 #include "util/types/position.h"
@@ -605,7 +607,26 @@ void editor_file_create_tokens(EditorFile* ef);
 void editor_file_recalculate_tokens(
 	EditorFile* ef, ssize_t* start, ssize_t* end);
 void editor_file_destroy_tokens(EditorFile* ef);
-Vector* editor_file_get_line_tokens(EditorFile* ef, size_t y);
+
+/* Tokenize one line on demand (resets/prepares lexer; safe for random access). */
+int editor_file_tokenize_line(
+	EditorFile* ef,
+	size_t y,
+	struct token* tokens,
+	size_t max_tokens,
+	size_t* ntokens);
+
+/* Prepare lexer for sequential tokenization starting at start_y. */
+void editor_file_prepare_tokenize_range(
+	EditorFile* ef, size_t start_y);
+
+/* Tokenize one line assuming sequential prepared range (no reset). */
+int editor_file_tokenize_line_prepared(
+	EditorFile* ef,
+	size_t y,
+	struct token* tokens,
+	size_t max_tokens,
+	size_t* ntokens);
 
 
 #endif

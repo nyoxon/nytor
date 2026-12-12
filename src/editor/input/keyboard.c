@@ -13,15 +13,20 @@
 static int editor_handle_language_input(
 	Editor* editor, const struct normal_key* key);
 
-static void
-editor_handle_replace_pattern(Editor* editor, struct normal_key key);
+static void editor_handle_replace_pattern(
+	Editor* editor, const struct normal_key* key);
+
+static void editor_handle_find_pattern(
+	Editor* editor, const struct normal_key* key);
 
 static void
-editor_handle_find_pattern(Editor* editor, struct normal_key key);
+editor_handle_goto(Editor* editor, const struct normal_key* key);
 
-static void editor_handle_goto(Editor* editor, struct normal_key key);
+static int editor_handle_lua_script(
+	Editor* editor, const struct normal_key* key);
 
-int editor_open_cmd(Editor* editor, struct normal_key key);
+static int
+editor_open_cmd(Editor* editor, const struct normal_key* key);
 
 // --- MAIN FUNCTION ---
 
@@ -32,43 +37,459 @@ int editor_handle_normal_input(Editor* editor, struct normal_key key)
 
 	if (editor->status_bar.active) {
 		if (prompt_has_label(&editor->status_bar, PROMPT_FIND)) {
-			editor_handle_find_pattern(editor, key);
+			editor_handle_find_pattern(editor, &key);
 			return 1;
 		}
 
 		if (prompt_has_label(&editor->status_bar, PROMPT_GOTO)) {
-			editor_handle_goto(editor, key);
+			editor_handle_goto(editor, &key);
 			return 1;
 		}
 
 		if (prompt_has_label(&editor->status_bar, PROMPT_CMD)) {
-			return editor_open_cmd(editor, key);
+			return editor_open_cmd(editor, &key);
 		}
 
 		if (prompt_has_label(&editor->status_bar, PROMPT_REPLACE) ||
 			prompt_has_label(&editor->status_bar, PROMPT_INSERT))
 		{
-			editor_handle_replace_pattern(editor, key);
+			editor_handle_replace_pattern(editor, &key);
 			return 1;
 		}
 	}
 
 	int ret;
 
-	ret = editor_handle_language_input(editor, &key);
+	if (editor_get_actual_file(editor)->language) {
+		ret = editor_handle_language_input(editor, &key);
 
-	if (ret == 1) {
+		if (ret == 1) {
+			return 1;
+		}
+
+		else if (ret == EIE_FATAL_ERROR) {
+			return 0;
+		}
+	}
+
+	if (editor_handle_lua_script(editor, &key) == 1) {
 		return 1;
 	}
 
-	else if (ret == EIE_FATAL_ERROR) {
-		return 0;
+	/// --- NORMAL INPUT ---
+
+	int status = EIE_OK;
+	ret = 1;
+	Result result;
+	result_init(&result);
+
+	if (normal_key_equal(&key, &editor->config.keybinds[ACTION_QUIT]))
+	{
+		ret = editor_quit(editor, NULL);
 	}
 
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_QUIT_FORCED]))
+	{
+		ret = 0;
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_GOTO]))
+	{
+		prompt_init(&editor->status_bar, PROMPT_GOTO, PT_INTERACTIVE);
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_FIND]))
+	{
+		prompt_init(&editor->status_bar, PROMPT_FIND, PT_INTERACTIVE);
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_SHOW_TABS]))
+	{
+		editor->config.show_tabs = !editor->config.show_tabs;
+	}
+
+	else if (normal_key_equal(
+				 &key,
+				 &editor->config.keybinds[ACTION_MOVE_START_LINE]))
+	{
+		editor_move_cursor_beginning_line(editor);
+	}
+
+	else if (normal_key_equal(
+				 &key,
+				 &editor->config.keybinds[ACTION_MOVE_END_LINE]))
+	{
+		editor_move_cursor_end_line(editor);
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_SELECTION]))
+	{
+		editor_start_and_create_selection(editor);
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_SELECT_LINE]))
+	{
+		if (editor->sel.active &&
+			editor->sel.start.y != editor->sel.end.y)
+		{
+			editor_selection_complete(
+				editor, editor->config.select_line_selects_next);
+		}
+
+		else {
+			editor_select_line(
+				editor, editor->config.select_line_selects_next);
+		}
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_SELECT_ALL]))
+	{
+		editor_select_all_file(editor);
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_COPY]))
+	{
+		status = editor_copy_selection(editor, &result);
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_PASTE]))
+	{
+		status = editor_paste_clipboard(editor, &result);
+	}
+
+	else if (normal_key_equal(
+				 &key,
+				 &editor->config
+					  .keybinds[ACTION_DEL_FROM_CURSOR_LEFT]))
+	{
+		status = editor_del_from_cursor_left(editor, &result);
+	}
+
+	else if (normal_key_equal(
+				 &key,
+				 &editor->config
+					  .keybinds[ACTION_DEL_FROM_CURSOR_RIGHT]))
+	{
+		status = editor_del_from_cursor_right(editor, &result);
+	}
+
+	else if (content == U'\t') {
+		if (editor->sel.active) {
+			status = editor_indent_selection_or_line(editor, &result);
+		}
+
+		else {
+			int proceed = 1;
+
+			if (editor->config.use_autocomplete) {
+				proceed = editor_autocomp_word(editor);
+			}
+
+			if (proceed) {
+				status = editor_insert_tab(editor, &result);
+			}
+		}
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_INDENT]))
+	{
+		status = editor_indent_selection_or_line(editor, &result);
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_UNINDENT]))
+	{
+		status = editor_unindent_selection_or_line(editor, &result);
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_COMMENT]))
+	{
+		status = editor_comment_line_or_selection(editor, &result);
+	}
+
+	else if (content == U'\n' || content == U'\r') {
+		status = editor_insert_newline(editor, 0, &result);
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_MATCH]))
+	{
+		editor_match(editor);
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_SAVE]))
+	{
+		status = editor_save_file(
+			editor, editor->actual_file_index, &result);
+	}
+
+	// Backspace is DEL (127) in many terminals and BS (8) in others.
+	else if (content == 127 || content == '\b') {
+		if (!editor->sel.active && editor->cursor.pos.x > 0 &&
+			editor->cursor.pos.x <
+				file_size_line(
+					&editor_get_actual_file(editor)->file,
+					editor->cursor.pos.y))
+		{
+			const u32string* line = file_get_line_text(
+				&editor_get_actual_file(editor)->file,
+				editor->cursor.pos.y);
+
+			status = editor_delete_char_or_selection(
+				editor,
+				u32string_char(line, editor->cursor.pos.x - 1),
+				u32string_char(line, editor->cursor.pos.x),
+				&result);
+		}
+
+		else {
+			status = editor_delete_char_or_selection(
+				editor, U' ', U' ', &result);
+		}
+	}
+
+	else if (content == KEY_DELETE && modifiers == 0) {
+		status = editor_del_from_cursor_right(editor, &result);
+	}
+
+	else if (content == KEY_HOME && modifiers == 0) {
+		editor_move_cursor_beginning_line(editor);
+	}
+
+	else if (content == KEY_END && modifiers == 0) {
+		editor_move_cursor_end_line(editor);
+	}
+
+	else if (content == KEY_PAGE_UP && modifiers == 0) {
+		editor_scroll_up_terminal_size(editor);
+	}
+
+	else if (content == KEY_PAGE_DOWN && modifiers == 0) {
+		editor_scroll_down_terminal_size(editor);
+	}
+
+	else if (content == ARROW_UP && modifiers == 0) {
+		editor_move_cursor_up(editor);
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_SCROLL_UP]))
+	{
+		editor_scroll_up(editor);
+	}
+
+	else if (normal_key_equal(
+				 &key,
+				 &editor->config.keybinds[ACTION_SCROLL_TERMINAL_UP]))
+	{
+		editor_scroll_up_terminal_size(editor);
+	}
+
+	else if (normal_key_equal(
+				 &key,
+				 &editor->config.keybinds[ACTION_SELECTION_MOVE_UP]))
+	{
+		status = editor_move_line_or_selection_up(editor, &result);
+	}
+
+	else if (content == ARROW_DOWN && modifiers == 0) {
+		editor_move_cursor_down(editor);
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_SCROLL_DOWN]))
+	{
+		editor_scroll_down(editor);
+	}
+
+	else if (normal_key_equal(
+				 &key,
+				 &editor->config
+					  .keybinds[ACTION_SCROLL_TERMINAL_DOWN]))
+	{
+		editor_scroll_down_terminal_size(editor);
+	}
+
+	else if (normal_key_equal(
+				 &key,
+				 &editor->config
+					  .keybinds[ACTION_SELECTION_MOVE_DOWN]))
+	{
+		status = editor_move_line_or_selection_down(editor, &result);
+	}
+
+	else if (content == ARROW_RIGHT && modifiers == 0) {
+		editor_move_cursor_right(editor);
+	}
+
+	else if (normal_key_equal(
+				 &key,
+				 &editor->config.keybinds[ACTION_MOVE_WORD_RIGHT]))
+	{
+		editor_move_between_words_right(editor, 0);
+	}
+
+	else if (normal_key_equal(
+				 &key,
+				 &editor->config
+					  .keybinds[ACTION_MOVE_FULLWORD_RIGHT]))
+	{
+		editor_move_between_words_right(editor, 1);
+	}
+
+	else if (content == ARROW_LEFT && modifiers == 0) {
+		editor_move_cursor_left(editor);
+	}
+
+	else if (normal_key_equal(
+				 &key,
+				 &editor->config.keybinds[ACTION_MOVE_WORD_LEFT]))
+	{
+		editor_move_between_words_left(editor, 0);
+	}
+
+	else if (normal_key_equal(
+				 &key,
+				 &editor->config.keybinds[ACTION_MOVE_FULLWORD_LEFT]))
+	{
+		editor_move_between_words_left(editor, 1);
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_SUSPEND]))
+	{
+		editor->suspend = 1;
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_SCROLL_RIGHT]))
+	{
+		editor_scroll_right(editor);
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_SCROLL_LEFT]))
+	{
+		editor_scroll_left(editor);
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_REPLACE]))
+	{
+		prompt_init(
+			&editor->status_bar, PROMPT_REPLACE, PT_INTERACTIVE);
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_UNDO]))
+	{
+		status = editor_undo(editor, &result);
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_REDO]))
+	{
+		status = editor_redo(editor, &result);
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_NEXT_FILE]))
+	{
+		status = editor_change_next_file(editor, &result);
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_PREV_FILE]))
+	{
+		status = editor_change_prev_file(editor, &result);
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_NEW_FILE]))
+	{
+		status = editor_create_new_file(editor, 0, &result);
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_CLOSE_FILE]))
+	{
+		status = editor_close_file(
+			editor, editor->actual_file_index, &result);
+	}
+
+	else if (normal_key_equal(
+				 &key,
+				 &editor->config.keybinds[ACTION_CLOSE_FILE_FORCED]))
+	{
+		status = editor_close_file_forced(
+			editor, editor->actual_file_index, &result);
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_OPEN_CMD]))
+	{
+		prompt_init(&editor->status_bar, PROMPT_CMD, PT_INTERACTIVE);
+	}
+
+	else if (normal_key_equal(
+				 &key, &editor->config.keybinds[ACTION_TERMINAL]))
+	{
+		status = editor_open_terminal(editor, &result);
+	}
+
+	else if (u32_is_printable(content) && modifiers == 0) {
+		if (editor->sel.active) {
+			editor_selection_clear(editor);
+		}
+
+		status = editor_insert_char(editor, content, &result);
+
+		if (editor->debug_mode) {
+			log_write(
+				&editor->log,
+				"editor_handle_input: a char has been written (%c)",
+				content);
+		}
+	}
+
+	if (status < 0) {
+		prompt_init(
+			&editor->status_bar, result_reason(&result), PT_INFO);
+	}
+
+	result_free(&result);
+
+	if (status == EIE_FATAL_ERROR) {
+		ret = 0;
+	}
+
+	return ret;
+}
+
+
+/// @brief Handle scripts associated with keybinds
+///
+/// @return 0 indicates that the handle_input function
+/// should continue, 1 indicates that it should stop.
+static int
+editor_handle_lua_script(Editor* editor, const struct normal_key* key)
+{
 	for (size_t i = 0; i < editor->config.script_keybinds.size; i++) {
 		const struct script_keybind* sk =
 			vector_get_const(&editor->config.script_keybinds, i);
-		if (!normal_key_equal(&key, &sk->key)) {
+		if (!normal_key_equal(key, &sk->key)) {
 			continue;
 		}
 
@@ -93,517 +514,8 @@ int editor_handle_normal_input(Editor* editor, struct normal_key key)
 		return 1;
 	}
 
-
-	/// --- NORMAL INPUT ---
-
-	if (normal_key_equal(&key, &editor->config.keybinds[ACTION_QUIT]))
-	{
-		int ret = editor_quit(editor, NULL, 0);
-
-		if (ret == 1) {
-			return 1;
-		}
-
-		return 0;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_QUIT_FORCED]))
-	{
-		return 0;
-	}
-
-	if (normal_key_equal(&key, &editor->config.keybinds[ACTION_GOTO]))
-	{
-		prompt_init(&editor->status_bar, PROMPT_GOTO, PT_INTERACTIVE);
-		return 1;
-	}
-
-	if (normal_key_equal(&key, &editor->config.keybinds[ACTION_FIND]))
-	{
-		prompt_init(&editor->status_bar, PROMPT_FIND, PT_INTERACTIVE);
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_SHOW_TABS]))
-	{
-		editor->config.show_tabs = !editor->config.show_tabs;
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_MOVE_START_LINE]))
-	{
-		editor_move_cursor_beginning_line(editor);
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_MOVE_END_LINE]))
-	{
-		editor_move_cursor_end_line(editor);
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_SELECTION]))
-	{
-		editor_start_and_create_selection(editor);
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_SELECT_LINE]))
-	{
-		if (editor->sel.active &&
-			editor->sel.start.y != editor->sel.end.y)
-		{
-			editor_selection_complete(
-				editor, editor->config.select_line_selects_next);
-			return 1;
-		}
-
-		editor_select_line(
-			editor, editor->config.select_line_selects_next);
-
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_SELECT_ALL]))
-	{
-		editor_select_all_file(editor);
-
-		return 1;
-	}
-
-	if (normal_key_equal(&key, &editor->config.keybinds[ACTION_COPY]))
-	{
-		ret = editor_copy_selection(editor, NULL, 1);
-
-		if (ret == EIE_FATAL_ERROR) {
-			return 0;
-		}
-
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_PASTE]))
-	{
-		ret = editor_paste_clipboard(editor, NULL, 1);
-
-		if (ret == EIE_FATAL_ERROR) {
-			return 0;
-		}
-
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key,
-			&editor->config.keybinds[ACTION_DEL_FROM_CURSOR_LEFT]))
-	{
-		editor_del_from_cursor_left(editor, NULL, 0);
-
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key,
-			&editor->config.keybinds[ACTION_DEL_FROM_CURSOR_RIGHT]))
-	{
-		editor_del_from_cursor_right(editor, NULL, 0);
-
-		return 1;
-	}
-
-	if (content == U'\t') {
-		if (editor->sel.active) {
-			ret = editor_indent_selection_or_line(editor, NULL, 0);
-
-			if (ret == EIE_FATAL_ERROR) {
-				return 0;
-			}
-
-			return 1;
-		}
-
-		else {
-			int proceed = 1;
-
-			if (editor->config.use_autocomplete) {
-				proceed = editor_autocomp_word(editor);
-			}
-
-			if (proceed == 0) {
-				return 1;
-			}
-
-			ret = editor_insert_tab(editor, NULL, 1);
-
-			if (ret == EIE_FATAL_ERROR) {
-				return 0;
-			}
-
-			return 1;
-		}
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_INDENT]))
-	{
-		ret = editor_indent_selection_or_line(editor, NULL, 0);
-
-		if (ret == EIE_FATAL_ERROR) {
-			return 0;
-		}
-
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_UNINDENT]))
-	{
-		ret = editor_unindent_selection_or_line(editor, NULL, 0);
-
-		if (ret == EIE_FATAL_ERROR) {
-			return 0;
-		}
-
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_COMMENT]))
-	{
-		ret = editor_comment_line_or_selection(editor, NULL, 0);
-
-		if (ret == EIE_FATAL_ERROR) {
-			return 0;
-		}
-
-		return 1;
-	}
-
-	if (content == U'\n' || content == U'\r') {
-		ret = editor_insert_newline(editor, 0, NULL, 1);
-
-		if (ret == EIE_FATAL_ERROR) {
-			return 0;
-		}
-
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_MATCH]))
-	{
-		editor_match(editor);
-		return 1;
-	}
-
-	if (normal_key_equal(&key, &editor->config.keybinds[ACTION_SAVE]))
-	{
-		ret = editor_save_file(
-			editor, editor->actual_file_index, NULL, 1);
-
-		if (ret == EIE_FATAL_ERROR) {
-			return 0;
-		}
-
-		return 1;
-	}
-
-	/* Backspace is DEL (127) in many terminals and BS (8) in others. */
-	if (content == 127 || content == '\b') {
-		if (!editor->sel.active && editor->cursor.pos.x > 0 &&
-			editor->cursor.pos.x <
-				file_size_line(
-					&editor_get_actual_file(editor)->file,
-					editor->cursor.pos.y))
-		{
-			const u32string* line = file_get_line_text(
-				&editor_get_actual_file(editor)->file,
-				editor->cursor.pos.y);
-
-			ret = editor_delete_char_or_selection(
-				editor,
-				u32string_char(line, editor->cursor.pos.x - 1),
-				u32string_char(line, editor->cursor.pos.x),
-				NULL,
-				0);
-		}
-
-		else {
-			ret = editor_delete_char_or_selection(
-				editor, U' ', U' ', NULL, 0);
-		}
-
-		if (ret == EIE_FATAL_ERROR) {
-			return 0;
-		}
-
-		return 1;
-	}
-
-	if (content == KEY_DELETE && modifiers == 0) {
-		editor_del_from_cursor_right(editor, NULL, 0);
-		return 1;
-	}
-
-	if (content == KEY_HOME && modifiers == 0) {
-		editor_move_cursor_beginning_line(editor);
-		return 1;
-	}
-
-	if (content == KEY_END && modifiers == 0) {
-		editor_move_cursor_end_line(editor);
-		return 1;
-	}
-
-	if (content == KEY_PAGE_UP && modifiers == 0) {
-		editor_scroll_up_terminal_size(editor);
-		return 1;
-	}
-
-	if (content == KEY_PAGE_DOWN && modifiers == 0) {
-		editor_scroll_down_terminal_size(editor);
-		return 1;
-	}
-
-	if (content == ARROW_UP && modifiers == 0) {
-		editor_move_cursor_up(editor);
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_SCROLL_UP]))
-	{
-		editor_scroll_up(editor);
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key,
-			&editor->config.keybinds[ACTION_SCROLL_TERMINAL_UP]))
-	{
-		editor_scroll_up_terminal_size(editor);
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_SELECTION_MOVE_UP]))
-	{
-		ret = editor_move_line_or_selection_up(editor, NULL, 0);
-
-		if (ret == EIE_FATAL_ERROR) {
-			return 0;
-		}
-
-		return 1;
-	}
-
-	if (content == ARROW_DOWN && modifiers == 0) {
-		editor_move_cursor_down(editor);
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_SCROLL_DOWN]))
-	{
-		editor_scroll_down(editor);
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key,
-			&editor->config.keybinds[ACTION_SCROLL_TERMINAL_DOWN]))
-	{
-		editor_scroll_down_terminal_size(editor);
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key,
-			&editor->config.keybinds[ACTION_SELECTION_MOVE_DOWN]))
-	{
-		ret = editor_move_line_or_selection_down(editor, NULL, 0);
-
-		if (ret == EIE_FATAL_ERROR) {
-			return 0;
-		}
-
-		return 1;
-	}
-
-	if (content == ARROW_RIGHT && modifiers == 0) {
-		editor_move_cursor_right(editor);
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_MOVE_WORD_RIGHT]))
-	{
-		editor_move_between_words_right(editor, 0);
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key,
-			&editor->config.keybinds[ACTION_MOVE_FULLWORD_RIGHT]))
-	{
-		editor_move_between_words_right(editor, 1);
-		return 1;
-	}
-
-	if (content == ARROW_LEFT && modifiers == 0) {
-		editor_move_cursor_left(editor);
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_MOVE_WORD_LEFT]))
-	{
-		editor_move_between_words_left(editor, 0);
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key,
-			&editor->config.keybinds[ACTION_MOVE_FULLWORD_LEFT]))
-	{
-		editor_move_between_words_left(editor, 1);
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_SUSPEND]))
-	{
-		editor->suspend = 1;
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_SCROLL_RIGHT]))
-	{
-		editor_scroll_right(editor);
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_SCROLL_LEFT]))
-	{
-		editor_scroll_left(editor);
-
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_REPLACE]))
-	{
-		prompt_init(
-			&editor->status_bar, PROMPT_REPLACE, PT_INTERACTIVE);
-		return 1;
-	}
-
-	if (normal_key_equal(&key, &editor->config.keybinds[ACTION_UNDO]))
-	{
-		editor_undo(editor, NULL, 0);
-		return 1;
-	}
-
-	if (normal_key_equal(&key, &editor->config.keybinds[ACTION_REDO]))
-	{
-		editor_redo(editor, NULL, 0);
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_NEXT_FILE]))
-	{
-		editor_change_next_file(editor, NULL, 0);
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_PREV_FILE]))
-	{
-		editor_change_prev_file(editor, NULL, 0);
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_NEW_FILE]))
-	{
-		editor_create_new_file(editor, 0, NULL, 0);
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_CLOSE_FILE]))
-	{
-		editor_close_file(editor, editor->actual_file_index, NULL, 0);
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_CLOSE_FILE_FORCED]))
-	{
-		editor_close_file_forced(
-			editor, editor->actual_file_index, NULL, 0);
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_OPEN_CMD]))
-	{
-		prompt_init(&editor->status_bar, PROMPT_CMD, PT_INTERACTIVE);
-		return 1;
-	}
-
-	if (normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_TERMINAL]))
-	{
-		editor_open_terminal(editor, NULL, 0);
-		return 1;
-	}
-
-	if (u32_is_printable(content) && modifiers == 0) {
-		if (editor->sel.active) {
-			editor_selection_clear(editor);
-		}
-
-		Result result;
-		result_init(&result);
-
-		ret = editor_insert_char(editor, content, &result, 1);
-
-		if (ret == EIE_FATAL_ERROR) {
-			result_free(&result);
-
-			return 0;
-		}
-
-		if (editor->debug_mode) {
-			log_write(
-				&editor->log,
-				"editor_handle_input: a char has been written (%c)",
-				content);
-		}
-
-		result_free(&result);
-
-		return 1;
-	}
-
-	return 1;
+	return 0;
 }
-
-
-/// --- FUNCTIONS ---
-
 
 /// --- LANGUAGE ---
 
@@ -631,9 +543,17 @@ static int editor_handle_open_delimiters(Editor* editor, uint32_t key)
 	// }
 
 	if (!rules) {
-		int ret = editor_insert_char(editor, key, NULL, 1);
+		Result result;
+		result_init(&result);
+
+		int ret = editor_insert_char(editor, key, &result);
 
 		if (ret < 0) {
+			prompt_init(
+				&editor->status_bar, result_reason(&result), PT_INFO);
+
+			result_free(&result);
+
 			return ret;
 		}
 
@@ -643,23 +563,52 @@ static int editor_handle_open_delimiters(Editor* editor, uint32_t key)
 				"editor_handle_open_delimiters: SUCCESS");
 		}
 
+		result_free(&result);
+
 		return 0;
 	}
 
 	int found_pair = 0;
+
 	for (size_t i = 0; i < rules->pair_count; i++) {
+		Result result;
+		result_init(&result);
 		if (open == (unsigned char)rules->pairs[i].open) {
 			if (u32_decode(&rules->pairs[i].close, 1, &close) < 0) {
-				return editor_insert_char(editor, key, NULL, 1);
+				int ret = editor_insert_char(editor, key, &result);
+
+				if (ret < 0) {
+					prompt_init(
+						&editor->status_bar,
+						result_reason(&result),
+						PT_INFO);
+				}
+
+				result_free(&result);
+
+				return ret;
 			}
 
 			found_pair = 1;
+			result_free(&result);
 			break;
 		}
+
+		result_free(&result);
 	}
 
 	if (!found_pair) {
-		return editor_insert_char(editor, key, NULL, 1);
+		Result result;
+		result_init(&result);
+		int ret = editor_insert_char(editor, key, &result);
+
+		if (ret < 0) {
+			prompt_init(
+				&editor->status_bar, result_reason(&result), PT_INFO);
+		}
+
+		result_free(&result);
+		return ret;
 	}
 
 	Position cursor_remove = editor->cursor.pos;
@@ -720,11 +669,19 @@ editor_handle_close_delimiters(Editor* editor, uint32_t key)
 	}
 
 	else {
-		int ret = editor_insert_char(editor, key, NULL, 1);
+		Result result;
+		result_init(&result);
+
+		int ret = editor_insert_char(editor, key, &result);
 
 		if (ret < 0) {
-			return ret;
+			prompt_init(
+				&editor->status_bar, result_reason(&result), PT_INFO);
 		}
+
+		result_free(&result);
+
+		return ret;
 	}
 
 	if (editor->debug_mode) {
@@ -748,7 +705,6 @@ static int editor_handle_language_input(
 
 	if (!rules) {
 		return 0;
-		;
 	}
 
 	for (size_t i = 0; i < rules->pair_count; i++) {
@@ -800,9 +756,10 @@ static int editor_handle_language_input(
 
 /// --- GOTO ---
 
-static void editor_handle_goto(Editor* editor, struct normal_key key)
+static void
+editor_handle_goto(Editor* editor, const struct normal_key* key)
 {
-	if ((key.content == U'\n' || key.content == U'\r')) {
+	if ((key->content == U'\n' || key->content == U'\r')) {
 		long y;
 
 		if (u32string_is_empty(&editor->status_bar.buf)) {
@@ -853,8 +810,8 @@ static void editor_handle_goto(Editor* editor, struct normal_key key)
 
 	else if (
 		normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_QUIT]) ||
-		normal_key_equal(&key, &editor->config.keybinds[ACTION_GOTO]))
+			key, &editor->config.keybinds[ACTION_QUIT]) ||
+		normal_key_equal(key, &editor->config.keybinds[ACTION_GOTO]))
 	{
 		prompt_deactivate(&editor->status_bar, editor->tsize.rows);
 	}
@@ -868,10 +825,10 @@ static void editor_handle_goto(Editor* editor, struct normal_key key)
 
 // -- FIND --
 
-static void
-editor_handle_find_pattern(Editor* editor, struct normal_key key)
+static void editor_handle_find_pattern(
+	Editor* editor, const struct normal_key* key)
 {
-	if (key.content == U'\n' || key.content == U'\r') {
+	if (key->content == U'\n' || key->content == U'\r') {
 		if (u32string_is_empty(&editor->status_bar.buf)) {
 			prompt_deactivate(
 				&editor->status_bar, editor->tsize.rows);
@@ -927,8 +884,8 @@ editor_handle_find_pattern(Editor* editor, struct normal_key key)
 
 	else if (
 		normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_QUIT]) ||
-		normal_key_equal(&key, &editor->config.keybinds[ACTION_FIND]))
+			key, &editor->config.keybinds[ACTION_QUIT]) ||
+		normal_key_equal(key, &editor->config.keybinds[ACTION_FIND]))
 	{
 		prompt_deactivate(&editor->status_bar, editor->tsize.rows);
 	}
@@ -942,13 +899,13 @@ editor_handle_find_pattern(Editor* editor, struct normal_key key)
 
 /// --- REPLACE ---
 
-static void
-editor_handle_replace_pattern(Editor* editor, struct normal_key key)
+static void editor_handle_replace_pattern(
+	Editor* editor, const struct normal_key* key)
 {
 	static int selected_before = 0;
 	static int already_checked = 0;
 
-	if (key.content == U'\n' || key.content == U'\r') {
+	if (key->content == U'\n' || key->content == U'\r') {
 		if (editor_get_actual_file(editor)->replace) {
 			size_t selected = selected_before;
 
@@ -1000,22 +957,25 @@ editor_handle_replace_pattern(Editor* editor, struct normal_key key)
 
 			// return;
 
+			Result result;
+			result_init(&result);
+
+			int status = EIE_OK;
+
 			if (selected) {
-				editor_replace_within_selection(
+				status = editor_replace_within_selection(
 					editor,
 					&editor_get_actual_file(editor)->replace_pattern,
 					&editor_get_actual_file(editor)->replace_text,
-					NULL,
-					0);
+					&result);
 			}
 
 			else {
-				editor_replace_pattern(
+				status = editor_replace_pattern(
 					editor,
 					&editor_get_actual_file(editor)->replace_pattern,
 					&editor_get_actual_file(editor)->replace_text,
-					NULL,
-					0);
+					&result);
 			}
 
 			u32string_free(
@@ -1023,8 +983,19 @@ editor_handle_replace_pattern(Editor* editor, struct normal_key key)
 			u32string_free(
 				&editor_get_actual_file(editor)->replace_text);
 
-			prompt_deactivate(
-				&editor->status_bar, editor->tsize.rows);
+			if (status < 0) {
+				prompt_init(
+					&editor->status_bar,
+					result_reason(&result),
+					PT_INFO);
+			}
+
+			else {
+				prompt_deactivate(
+					&editor->status_bar, editor->tsize.rows);
+			}
+
+			result_free(&result);
 
 			editor_get_actual_file(editor)->replace = 0;
 		}
@@ -1106,9 +1077,9 @@ editor_handle_replace_pattern(Editor* editor, struct normal_key key)
 
 	else if (
 		normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_QUIT]) ||
+			key, &editor->config.keybinds[ACTION_QUIT]) ||
 		normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_REPLACE]))
+			key, &editor->config.keybinds[ACTION_REPLACE]))
 	{
 		prompt_deactivate(&editor->status_bar, editor->tsize.rows);
 
@@ -1133,9 +1104,9 @@ editor_handle_replace_pattern(Editor* editor, struct normal_key key)
 	}
 }
 
-int editor_open_cmd(Editor* editor, struct normal_key key)
+int editor_open_cmd(Editor* editor, const struct normal_key* key)
 {
-	if ((key.content == U'\n' || key.content == U'\r')) {
+	if ((key->content == U'\n' || key->content == U'\r')) {
 		if (u32string_is_empty(&editor->status_bar.buf)) {
 			prompt_init(
 				&editor->status_bar, PROMPT_INVALID_ARG, PT_INFO);
@@ -1159,14 +1130,14 @@ int editor_open_cmd(Editor* editor, struct normal_key key)
 
 	else if (
 		normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_QUIT]) ||
+			key, &editor->config.keybinds[ACTION_QUIT]) ||
 		normal_key_equal(
-			&key, &editor->config.keybinds[ACTION_OPEN_CMD]))
+			key, &editor->config.keybinds[ACTION_OPEN_CMD]))
 	{
 		prompt_deactivate(&editor->status_bar, editor->tsize.rows);
 	}
 
-	else if (key.content == U'\t') {
+	else if (key->content == U'\t') {
 		editor_autocomp_prompt(editor);
 	}
 

@@ -61,8 +61,6 @@ static int find_from_range(
 				editor->sel.end = (Position){end, y};
 			}
 
-			pos = index + pattern_size;
-
 			return 1;
 		}
 	}
@@ -181,13 +179,14 @@ static int is_close_delimiter(
 }
 
 static int must_ignore_token(
-	const Vector* tokens,
+	const struct token* tokens,
+	size_t ntokens,
 	size_t x,
 	size_t* token_begin,
 	size_t* token_end)
 {
-	for (size_t i = 0; i < tokens->size; i++) {
-		const struct token* token = vector_get_const(tokens, i);
+	for (size_t i = 0; i < ntokens; i++) {
+		const struct token* token = &tokens[i];
 
 		if ((token->highlight == HL_STRING ||
 			 token->highlight == HL_CHAR ||
@@ -225,10 +224,16 @@ static int find_for_open_delimiter(
 			continue;
 		}
 
-		const Vector* tokens = NULL;
+		struct token line_tokens[MAX_LINE_TOKENS];
+		size_t line_ntokens = 0;
+		int has_tokens = 0;
 		if (has_lexer) {
-			tokens = editor_file_get_line_tokens(
-				editor_get_actual_file(editor), y);
+			has_tokens = editor_file_tokenize_line(
+				editor_get_actual_file(editor),
+				y,
+				line_tokens,
+				MAX_LINE_TOKENS,
+				&line_ntokens);
 		}
 
 		size_t x = (y == start.y)
@@ -238,8 +243,9 @@ static int find_for_open_delimiter(
 		for (; x-- > 0;) {
 			size_t token_begin;
 
-			if (has_lexer &&
-				must_ignore_token(tokens, x, &token_begin, NULL))
+			if (has_tokens &&
+				must_ignore_token(
+					line_tokens, line_ntokens, x, &token_begin, NULL))
 			{
 				x = token_begin;
 				continue;
@@ -284,10 +290,16 @@ static int find_for_close_delimiter(
 	int has_lexer = (editor_get_actual_file(editor)->lexer != NULL);
 
 	for (size_t y = start.y; y < lines; y++) {
-		const Vector* tokens = NULL;
+		struct token line_tokens[MAX_LINE_TOKENS];
+		size_t line_ntokens = 0;
+		int has_tokens = 0;
 		if (has_lexer) {
-			tokens = editor_file_get_line_tokens(
-				editor_get_actual_file(editor), y);
+			has_tokens = editor_file_tokenize_line(
+				editor_get_actual_file(editor),
+				y,
+				line_tokens,
+				MAX_LINE_TOKENS,
+				&line_ntokens);
 		}
 
 		const u32string* line = file_get_line_text_const(
@@ -304,8 +316,9 @@ static int find_for_close_delimiter(
 		for (; x < size; x++) {
 			size_t token_end;
 
-			if (has_lexer &&
-				must_ignore_token(tokens, x, NULL, &token_end))
+			if (has_tokens &&
+				must_ignore_token(
+					line_tokens, line_ntokens, x, NULL, &token_end))
 			{
 				x = token_end;
 				continue;
@@ -358,10 +371,16 @@ static int find_actual_block(
 	size_t depth = 1;
 
 	for (size_t y = start.y + 1; y-- > 0;) {
-		const Vector* tokens = NULL;
+		struct token line_tokens[MAX_LINE_TOKENS];
+		size_t line_ntokens = 0;
+		int has_tokens = 0;
 		if (has_lexer) {
-			tokens = editor_file_get_line_tokens(
-				editor_get_actual_file(editor), y);
+			has_tokens = editor_file_tokenize_line(
+				editor_get_actual_file(editor),
+				y,
+				line_tokens,
+				MAX_LINE_TOKENS,
+				&line_ntokens);
 		}
 
 		const u32string* line = file_get_line_text_const(
@@ -378,8 +397,9 @@ static int find_actual_block(
 		for (; x-- > 0;) {
 			size_t token_begin;
 
-			if (has_lexer &&
-				must_ignore_token(tokens, x, &token_begin, NULL))
+			if (has_tokens &&
+				must_ignore_token(
+					line_tokens, line_ntokens, x, &token_begin, NULL))
 			{
 				x = token_begin;
 				continue;

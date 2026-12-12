@@ -11,8 +11,7 @@
 #define MAX_LINE_TOKENS 256
 
 typedef struct {
-	u32string text; // there is only utf32 encoding for now
-	Vector tokens;
+	u32string text; // there is only utf32 enconding for now
 
 	enum lex_state state_in;  // state before
 	enum lex_state state_out; // state after
@@ -27,9 +26,13 @@ Line line_new(void);
 Line line_with_text(u32string text);
 
 size_t line_size(const Line* line);
-size_t line_tokens_size(const Line* line);
 
-void line_tokenize(Line* line, struct lexer* lexer);
+/*
+Tokenizes `line` and updates only its lex state (`state_out`) and dirty flag.
+Tokens are not stored in Line; callers that need tokens should tokenize on
+demand into a local buffer.
+*/
+void line_tokenize_state(Line* line, struct lexer* lexer);
 
 void line_cloner(const void* src, void* dst);
 

@@ -68,9 +68,9 @@ static void reset_child_signals(void)
 	}
 }
 
-static const char*
-configured_shell(Editor* editor, Result* result, int show_error)
+static const char* configured_shell(Editor* editor, Result* result)
 {
+	result_ok(result);
 	const char* shell = editor->config.shell;
 	if (editor->config.auto_shell) {
 		struct passwd* pw = getpwuid(getuid());
@@ -89,12 +89,6 @@ configured_shell(Editor* editor, Result* result, int show_error)
 					strerror(errno));
 			}
 
-			if (show_error && result) {
-				prompt_init(
-					&editor->status_bar,
-					result_reason(result),
-					PT_INFO);
-			}
 
 			return NULL;
 		}
@@ -108,10 +102,6 @@ configured_shell(Editor* editor, Result* result, int show_error)
 			ERROR_INVALID_ARGUMENT,
 			"editor_open_terminal: shell is empty");
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, result_reason(result), PT_INFO);
-		}
 
 		return NULL;
 	}
@@ -120,10 +110,7 @@ configured_shell(Editor* editor, Result* result, int show_error)
 }
 
 static int run_terminal_session(
-	Editor* editor,
-	const char* shell,
-	Result* result,
-	int show_error);
+	Editor* editor, const char* shell, Result* result);
 
 /// @details
 ///
@@ -133,22 +120,22 @@ static int run_terminal_session(
 ///
 /// Runs the shell in a PTY while forwarding input,
 /// output, and size changes.
-int editor_open_terminal(
-	Editor* editor, Result* result, int show_error)
+int editor_open_terminal(Editor* editor, Result* result)
 {
 	result_ok(result);
-	const char* shell = configured_shell(editor, result, show_error);
+	const char* shell = configured_shell(editor, result);
 
 	if (shell == NULL) {
 		return EIE_NOT_FATAL_ERROR;
 	}
 
-	return run_terminal_session(editor, shell, result, show_error);
+	return run_terminal_session(editor, shell, result);
 }
 
 static int run_terminal_session(
-	Editor* editor, const char* shell, Result* result, int show_error)
+	Editor* editor, const char* shell, Result* result)
 {
+	result_ok(result);
 	clean_terminal();
 	mouse_off();
 
@@ -164,10 +151,6 @@ static int run_terminal_session(
 	if (pid == -1) {
 		result_set_error(result, ERROR_FILE_HANDLE, strerror(errno));
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, strerror(errno), PT_INFO);
-		}
 
 		mouse_on();
 
@@ -205,10 +188,6 @@ static int run_terminal_session(
 			result_set_error(
 				result, ERROR_FILE_HANDLE, strerror(errno));
 
-			if (show_error && result) {
-				prompt_init(
-					&editor->status_bar, strerror(errno), PT_INFO);
-			}
 
 			transport_failed = 1;
 			break;
@@ -321,9 +300,7 @@ static int run_terminal_session(
 		}
 	}
 
-	if (child_exited && show_error && result &&
-		result->type == ERROR_OK)
-	{
+	if (child_exited && result && result->type == ERROR_OK) {
 		char message[128];
 
 		if (WIFEXITED(status) && WEXITSTATUS(status) != 0) {

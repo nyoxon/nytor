@@ -89,7 +89,7 @@ void prompt_update_size(Prompt* pt, TerminalSize tsize);
 
 void prompt_handle_normal_input(
 	Prompt* pt,
-	struct normal_key key,
+	const struct normal_key* key,
 	const struct normal_key* keybinds);
 
 void prompt_cursor_update(Prompt* pt);

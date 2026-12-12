@@ -104,7 +104,7 @@ void prompt_init(Prompt* pt, const char* label, PromptType type)
 
 	pt->active = 1;
 
-	pt->label = u32string_from(label);
+	pt->label = (label) ? u32string_from(label) : u32string_new();
 	pt->buf = u32string_new();
 
 	pt->type = type;
@@ -620,11 +620,11 @@ static void prompt_del_from_cursor_right(Prompt* pt)
 
 void prompt_handle_normal_input(
 	Prompt* pt,
-	struct normal_key key,
+	const struct normal_key* key,
 	const struct normal_key* keybinds)
 {
-	uint32_t content = key.content;
-	uint32_t modifiers = key.modifiers;
+	uint32_t content = key->content;
+	uint32_t modifiers = key->modifiers;
 
 	if (content == ARROW_RIGHT && modifiers == 0) {
 		prompt_move_cursor_right(pt);
@@ -638,25 +638,23 @@ void prompt_handle_normal_input(
 		prompt_delete_char(pt);
 	}
 
-	else if (normal_key_equal(
-				 &key, &keybinds[ACTION_MOVE_START_LINE]))
+	else if (normal_key_equal(key, &keybinds[ACTION_MOVE_START_LINE]))
 	{
 		prompt_move_beginning(pt);
 	}
 
-	else if (normal_key_equal(&key, &keybinds[ACTION_MOVE_END_LINE]))
-	{
+	else if (normal_key_equal(key, &keybinds[ACTION_MOVE_END_LINE])) {
 		prompt_move_end(pt);
 	}
 
 	else if (normal_key_equal(
-				 &key, &keybinds[ACTION_DEL_FROM_CURSOR_LEFT]))
+				 key, &keybinds[ACTION_DEL_FROM_CURSOR_LEFT]))
 	{
 		prompt_del_from_cursor_left(pt);
 	}
 
 	else if (normal_key_equal(
-				 &key, &keybinds[ACTION_DEL_FROM_CURSOR_RIGHT]))
+				 key, &keybinds[ACTION_DEL_FROM_CURSOR_RIGHT]))
 	{
 		prompt_del_from_cursor_right(pt);
 	}

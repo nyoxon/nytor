@@ -1,16 +1,46 @@
-/// \mainpage Nytor implementation
+/// \mainpage Nytor
 ///
 /// # Introduction
 ///
-/// `nytor` is a TUI text editor implemented in a amateur and recreational way using the C programming language. The goal is to be fast, minimal and somehow modular and being used primarily for programming.
+/// `nytor` is a terminal (TUI) text editor written in C for Linux and FreeBSD,
+/// developed as a personal/recreational project. It aims to be small, fast, and
+/// reasonably modular, with a workflow centered on programming.
 ///
-/// Its main features are language plugins (for language rules and syntax highlighting) and interacting with the editor and its files via a prompt command, keybinds and Lua scripts.
+/// Main features include syntax highlighting through language lexer plugins, a
+/// prompt-command interface, configurable keybinds/themes, and Lua scripting for
+/// editor interaction.
 ///
-/// Even though `nytor` is a TUI editor, it does not intend to be like
-/// `vim` or `helix` (because they are crap), but moving closer to editors like `sublime` and `emacs`, while still retaining something original.
+/// # Entry points
 ///
+/// Use these modules as starting points when reading the code:
 ///
-/// ### Documentations details
+/// - **Program entry / main loop**: `src/main.c` — CLI parsing, terminal setup,
+///   signal handling, the poll loop, and render scheduling (`RenderNeed`).
+/// - **Core editor state**: `include/editor/editor.h`, `src/editor/editor.c` —
+///   the @ref Editor "global" structure, initialization/teardown, and open-file
+///   management.
+/// - **Editor actions**: `include/editor/core/action.h`,
+///   `src/editor/core/action/` — editing, cursor/scroll movement, search/replace,
+///   selection, file operations, and undo/redo.
+/// - **Input handling**: `include/editor/input/input.h`,
+///   `src/editor/input/` — keyboard/mouse/window dispatch and prompt-vs-editor
+///   input routing.
+/// - **Rendering**: `include/editor/render/render.h`,
+///   `src/editor/render/render.c` — terminal rendering of file content, UI, and
+///   prompt/cursor placement.
+/// - **Text buffer**: `include/file/file.h`, `include/file/line.h`,
+///   `src/file/file.c` — file/line representation, edits, I/O, and lexer-state
+///   recalculation.
+/// - **Prompt and commands**: `include/editor/core/prompt.h`,
+///   `include/editor/core/cmd.h`, `src/editor/core/cmd.c` — prompt UI and
+///   built-in command implementations.
+/// - **Configuration**: `include/editor/core/config.h`,
+///   `src/editor/core/config.c` — defaults, config/theme loading, and keybinds.
+/// - **Plugins**: `include/plugins/language_syntax.h` and `plugins/lexers/`
+///   (syntax/lexer plugins), `include/plugins/lua_plugin.h` and
+///   `src/plugins/lua_plugin.c` (Lua scripts).
+///
+/// # Documentation notes
 ///
 /// #### Programming style
 ///

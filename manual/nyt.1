@@ -1,4 +1,4 @@
-.TH NYTOR 1 "18 October 2026" "nytor 1.3.1" "User Commands"
+.TH NYTOR 1 "18 October 2026" "nytor 1.4.0" "User Commands"
 
 .SH NAME
 nyt \- terminal text editor
@@ -385,6 +385,8 @@ Scroll: \fBup\fP, \fBdown\fP, \fBleft\fP, \fBright\fP, \fBpage_up\fP, \fBpage_do
 
 .SS Files
 .TP
+.B nyt.has_file(name) -> bool
+.TP
 .B nyt.file_count() -> integer
 Number of open files.
 .TP
@@ -409,7 +411,8 @@ Integer negative means failure.
 .B nyt.internal_file(name, content) -> integer
 Create an internal file.
 
-Content must be a string with \\n defining the lines.
+Content must be a clipboard-like string or a table
+of strings.
 
 Integer negative means failure.
 .TP
@@ -564,12 +567,12 @@ Integer negative means failure.
 .B nyt.set_actual_tab_size(tab_size) -> integer
 Integer negative means failure.
 .TP
-.B nyt.toggle_use_spaces(index) -> integer
-Toggle file use-spaces setting.
+.B nyt.set_use_spaces(index, bool) -> integer
+Set file use-spaces setting.
 
 Integer negative means failure.
 .TP
-.B nyt.toggle_actual_use_spaces()
+.B nyt.set_actual_use_spaces(bool)
 .TP
 .B nyt.has_lexer(index) -> integer, bool
 Integer negative means failure.
@@ -609,35 +612,43 @@ Number of lines, or \fB-1\fP for invalid/prototype file.
 .B nyt.line(index) -> integer, string
 Line text (1-based). Empty string on invalid index.
 .TP
-.B nyt.line_length(index) -> integer
-Line length in code points.
+.B nyt.line_size(index) -> integer
+Line size in code points.
 .TP
 .B nyt.insert(text) -> integer
 Insert text at cursor.
+
+Text must be either a clipboard-like string or a table
+of strings.
 .TP
 .B nyt.insert_newline(ignore_auto_indent) -> integer
+\fBignore_auto_indent\fP ignores the auto indentation setting
+of the language plugin being used.
 .TP
 .B nyt.delete() -> integer
-Delete char or selection.
+Delete the char at the cursor's position or the active selection.
 .TP
-.B nyt.delete_left() / nyt.delete_right()
+.B nyt.delete_left() / nyt.delete_right() -> integer
 Delete from cursor to line start/end.
 .TP
 .B nyt.indent() / nyt.unindent() -> integer
-Indent/unindent line or selection.
+Indent/unindent actual line or selection.
 .TP
 .B nyt.comment() -> integer
-Comment/uncomment line or selection.
+Comment/uncomment actual line or selection.
 .TP
-.B nyt.move_line_up() / nyt.move_line_down() -> integer
+.B nyt.move_up() / nyt.move_down() -> integer
+Move up/down actual line or selection.
 .TP
 .B nyt.undo() / nyt.redo()
 .TP
 .B nyt.find(pattern) -> bool
 Find next match from cursor and select it.
 .TP
-.B nyt.replace(old, new[, in_selection]) -> integer
+.B nyt.replace(old, new) -> integer
 Replace pattern in file or selection.
+
+An empty (not nil) \fBnew\fP will delete all matches of the pattern.
 .TP
 .B nyt.is_word_char(codepoint) -> bool
 .TP
@@ -653,20 +664,78 @@ Mark current file and line dirty (1-based).
 .B nyt.set_all_lines_dirty(index) -> integer
 Mark all lines dirty (used for syntax refresh).
 .TP
-.B nyt.gutter_width() -> integer
+.B nyt.set_all_actual_lines_dirty() -> integer
+Mark all actual lines dirty.
+.TP
+.B nyt.gutter_width(index) -> integer
+The gutter width is the size of the space reserved
+for rendering line numbers.
+.TP
+.B nyt.actual_gutter_width() -> integer
+The gutter width is the size of the space reserved
+for rendering line numbers.
+.TP
+.B nyt.get_config(key or nothing) -> depends
+Return a global editor setting or a table containing
+all of them if no key is passed. Nil indicates
+failure or non-existing setting.
+
+The keys you can pass have the same names as those found
+in your configuration file:
+
+shell                    -> string
+
+auto_shell               -> boolean
+
+theme                    -> string
+
+tab_size                 -> number
+
+use_spaces               -> boolean
+
+line_numbers             -> boolean
+
+cursor_follow_scroll     -> boolean
+
+show_tabs                -> boolean
+
+left_click_end_selection -> boolean
+
+auto_save_quit           -> boolean
+
+use_autocomplete         -> boolean
+
+select_line_selects_next -> boolean
+
+.TP
+.B nyt.set_config(key, value) -> integer
+Set a global editor setting, temporarily.
+
+The possible keys and the type of the value passed
+for each key are specified in nyt.get_config.
+
+Negative indicates failure or non-existing setting.
 
 .SS Selection and clipboard
 .TP
-.B nyt.start_selection()
+.B nyt.selection_start()
 .TP
-.B nyt.clear_selection()
+.B nyt.selection_clear()
 .TP
-.B nyt.complete_selection()
+.B nyt.selection_complete(select_next: bool)
+select_next indicates whether, upon selecting a line, the
+beginning of the next line should be also selected.
+This can be useful, as an delete operation regarding this
+selection would remove the entire line, not just its content.
 .TP
 .B nyt.select_range(start_x, start_y, end_x, end_y) -> integer
 1-based coordinates.
 .TP
-.B nyt.select_line()
+.B nyt.select_line(select_next: bool)
+select_next indicates whether, upon selecting a line, the
+beginning of the next line should be also selected.
+This can be useful, as an delete operation regarding this
+selection would remove the entire line, not just its content.
 .TP
 .B nyt.select_all()
 .TP
@@ -686,13 +755,32 @@ Mark all lines dirty (used for syntax refresh).
 .SS Windows
 .TP
 .B nyt.window(position, content, callback) -> integer
-Create an interactive window. Returns \fB1\fP on success, \fB0\fP on failure.
-\fBposition\fP must be \fB"center"\fP/\fB"centralized"\fP or \fBnil\fP (other
-positions are not supported yet). \fBcontent\fP is a newline-separated string or
-an array table of strings. \fBcallback(index, line)\fP is optional and runs when
-the user selects a line (Enter/Space/Tab/click): \fBindex\fP is 1-based and
-\fBline\fP is the selected text. Callback return: \fB0\fP keeps window open,
-\fB2\fP quits program, any other value/nil closes window.
+Create an interactive window. Returns \fB0\fP on success, negative
+on failure.
+
+Position must be \fB"center"\fP/\fB"centralized"\fP or \fBnil\fP,
+custom positions or sizes are not supported right now.
+
+Content must be either a clipboard-like string or a table of
+strings.
+
+Callback is a Lua function with the following signature:
+
+\fBcallback(index, line) -> integer\fP
+
+\fBindex\fP is the 1-based index of the selected line within the window's
+content vector; \fBline\fP is the integral content of that line.
+
+The return value should be: 0 (keep the window open), 1 (close the window),
+2 (quit the program). Any other value will close the window.
+
+The callback is optional and the default behavior, in this case,
+is to close the window after selecting a line.
+
+By creating windows using Lua scripts, you agree to: create just
+one window per script; exit the script immediately after creating
+a window; that your callback won't break the program. Breaking
+any of these rules will result in deep sadness.
 .TP
 .B nyt.has_window() -> bool
 .TP

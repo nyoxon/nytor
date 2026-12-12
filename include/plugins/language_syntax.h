@@ -121,6 +121,19 @@ struct lexer {
 
 	// responsible for reseting the lexer state
 	void (*reset)(struct lexer*);
+
+	/*
+	Optional. Restores lexer-internal hidden context when tokenization resumes
+	mid-stream at `state_in` (e.g. after a full reset). `anchor_line`/`anchor_len`
+	is the line whose tokenization produced the transition into `state_in`
+	(the opener), or NULL/0 when unavailable. Lexers whose state is fully
+	represented by lex_state may leave this NULL.
+	*/
+	void (*prepare_resume)(
+		struct lexer* lexer,
+		enum lex_state state_in,
+		const uint32_t* anchor_line,
+		size_t anchor_len);
 };
 
 #endif

@@ -1755,6 +1755,88 @@ static size_t bash_tokenize_line(
 	return n;
 }
 
+static void bash_prepare_resume(
+	struct lexer* lexer,
+	enum lex_state state_in,
+	const uint32_t* anchor_line,
+	size_t anchor_len)
+{
+	struct bash_lexer* lx = (struct bash_lexer*)lexer;
+	if (!anchor_line || anchor_len == 0) {
+		return;
+	}
+	if (state_in != LEX_STATE_BASH_HEREDOC &&
+		state_in != LEX_STATE_BASH_HEREDOC_NOEXPAND)
+	{
+		return;
+	}
+
+	/* Re-scan anchor line to recover heredoc delimiter hidden state. */
+	reset_state(lx);
+	lx->pending_heredoc = 0;
+	lx->heredoc_delim_len = 0;
+	lx->heredoc_delim[0] = '\0';
+
+	for (size_t i = 0; i < anchor_len; i++) {
+		uint32_t c = anchor_line[i];
+		if (c == U'#') {
+			/* comment starts only at token boundary; simple heuristic */
+			if (i == 0 || u32_isspace(anchor_line[i - 1]) ||
+				anchor_line[i - 1] == U';' ||
+				anchor_line[i - 1] == U'&' ||
+				anchor_line[i - 1] == U'|' ||
+				anchor_line[i - 1] == U'(' ||
+				anchor_line[i - 1] == U')' ||
+				anchor_line[i - 1] == U'<' ||
+				anchor_line[i - 1] == U'>')
+			{
+				break;
+			}
+		}
+		if (c == U'\'') {
+			i++;
+			while (i < anchor_len && anchor_line[i] != U'\'') {
+				i++;
+			}
+			continue;
+		}
+		if (c == U'"') {
+			i++;
+			while (i < anchor_len && anchor_line[i] != U'"') {
+				if (anchor_line[i] == U'\\' && i + 1 < anchor_len) {
+					i++;
+				}
+				i++;
+			}
+			continue;
+		}
+		if (c == U'<' && i + 1 < anchor_len &&
+			anchor_line[i + 1] == U'<')
+		{
+			size_t op = 2;
+			if (i + 2 < anchor_len && anchor_line[i + 2] == U'-') {
+				op = 3;
+			}
+			lx->heredoc_strip_tabs = (op == 3);
+			size_t j = i + op;
+			parse_heredoc_delim(lx, anchor_line, anchor_len, &j);
+			i = (j > 0) ? j - 1 : i + op - 1;
+			continue;
+		}
+	}
+
+	/* ensure expand flag matches state */
+	if (state_in == LEX_STATE_BASH_HEREDOC_NOEXPAND) {
+		lx->heredoc_expand = 0;
+	}
+	else if (state_in == LEX_STATE_BASH_HEREDOC) {
+		/* keep parsed value; default to expand */
+		if (lx->heredoc_delim_len == 0) {
+			lx->heredoc_expand = 1;
+		}
+	}
+}
+
 static void bash_reset(struct lexer* lexer)
 {
 	struct bash_lexer* lx = (struct bash_lexer*)lexer;
@@ -1775,6 +1857,7 @@ struct lexer* bash_create_lexer(void)
 	lx->base.tokenize_line = bash_tokenize_line;
 	lx->base.destroy = bash_destroy;
 	lx->base.reset = bash_reset;
+	lx->base.prepare_resume = bash_prepare_resume;
 	reset_state(lx);
 	return &lx->base;
 }

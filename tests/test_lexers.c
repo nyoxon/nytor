@@ -7,6 +7,8 @@
 
 #include "plugins/plugin.h"
 #include "util/types/u32string.h"
+#include "file/file.h"
+#include "file/line.h"
 
 static int check_lexer(const char* path, const uint32_t* line, size_t len) {
 	void* handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
@@ -175,6 +177,99 @@ int test_lexers(void) {
 		CHECK(state == LEX_STATE_NORMAL);
 
 		if (lexer->destroy) lexer->destroy(lexer); else free(lexer);
+		dlclose(handle);
+	}
+
+	/* On-demand tokenization API (tokens no longer stored per Line). */
+	{
+		const struct language_plugin* plugin = NULL;
+		void* handle = dlopen("build/plugins/lexers/bash/bash_lexer.so",
+			RTLD_NOW | RTLD_LOCAL);
+		CHECK(handle != NULL);
+		plugin_init_t init;
+		void* symbol = dlsym(handle, "plugin_init");
+		memcpy(&init, &symbol, sizeof(init));
+		CHECK(init != NULL);
+		plugin = init();
+		CHECK(plugin && plugin->create_lexer);
+		struct lexer* lx = plugin->create_lexer();
+		CHECK(lx && lx->tokenize_line);
+
+		File f;
+		file_init(&f);
+		const char* lines[] = {
+			"cat <<EOF",
+			"hello $USER",
+			"EOF",
+			"echo ok",
+			"cat <<'Q'",
+			"$USER",
+			"Q",
+			"after"
+		};
+		for (size_t i = 0; i < sizeof(lines)/sizeof(lines[0]); i++) {
+			Line l = line_new();
+			u32string_appendu8(&l.text, lines[i]);
+			file_push(&f, &l);
+		}
+
+		file_create_tokens(&f, lx);
+		/* states should have propagated */
+		CHECK(((Line*)vector_get(&f.lines,0))->state_out == LEX_STATE_BASH_HEREDOC);
+		CHECK(((Line*)vector_get(&f.lines,1))->state_in == LEX_STATE_BASH_HEREDOC);
+		CHECK(((Line*)vector_get(&f.lines,1))->state_out == LEX_STATE_BASH_HEREDOC);
+		CHECK(((Line*)vector_get(&f.lines,2))->state_out == LEX_STATE_NORMAL);
+		CHECK(((Line*)vector_get(&f.lines,4))->state_out == LEX_STATE_BASH_HEREDOC_NOEXPAND);
+		CHECK(((Line*)vector_get(&f.lines,5))->state_in == LEX_STATE_BASH_HEREDOC_NOEXPAND);
+
+		struct token tokens[64];
+		size_t n = 0;
+
+		/* random access inside heredoc (after reset): prepare_resume must recover delim */
+		n = file_tokenize_line(&f, lx, 1, tokens, ARRAY_SIZE(tokens));
+		CHECK(n > 0);
+		int saw_const = 0;
+		for (size_t i = 0; i < n; i++) {
+			if (tokens[i].highlight == HL_CONSTANT) saw_const = 1;
+		}
+		CHECK(saw_const);
+
+		/* random access inside quoted heredoc: no expansion */
+		n = file_tokenize_line(&f, lx, 5, tokens, ARRAY_SIZE(tokens));
+		CHECK(n == 1);
+		CHECK(tokens[0].highlight == HL_STRING);
+
+		/* normal line */
+		n = file_tokenize_line(&f, lx, 3, tokens, ARRAY_SIZE(tokens));
+		CHECK(n > 0);
+		CHECK(tokens[0].highlight == HL_LIB_FUNCTION || tokens[0].highlight == HL_POSIX);
+
+		/* sequential prepared range (render path) */
+		file_prepare_tokenize_range(&f, lx, 1);
+		n = file_tokenize_line_prepared(&f, lx, 1, tokens, ARRAY_SIZE(tokens));
+		CHECK(n > 0);
+		saw_const = 0;
+		for (size_t i = 0; i < n; i++) if (tokens[i].highlight == HL_CONSTANT) saw_const = 1;
+		CHECK(saw_const);
+		n = file_tokenize_line_prepared(&f, lx, 2, tokens, ARRAY_SIZE(tokens));
+		CHECK(n > 0);
+		CHECK(tokens[0].highlight == HL_KEYWORD); /* heredoc end delimiter */
+
+		/* editing marks dirty and recalc updates states */
+		Line* l1 = file_get_line(&f, 0);
+		u32string_free(&l1->text);
+		l1->text = u32string_from("cat <<END");
+		file_set_line_dirty(&f, 0);
+		file_set_has_dirty_line(&f);
+		ssize_t rs = -1, re = -1;
+		file_recalculate_tokens(&f, lx, &rs, &re);
+		CHECK(rs >= 0);
+		CHECK(((Line*)vector_get(&f.lines,0))->state_out == LEX_STATE_BASH_HEREDOC);
+		/* delimiter changed, so EOF line no longer closes; END would, but we have EOF */
+		CHECK(((Line*)vector_get(&f.lines,2))->state_out == LEX_STATE_BASH_HEREDOC);
+
+		file_free(&f);
+		if (lx->destroy) lx->destroy(lx); else free(lx);
 		dlclose(handle);
 	}
 	return 0;

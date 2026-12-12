@@ -1,3 +1,10 @@
+/// @file file.c
+///
+/// @brief File implementation
+///
+/// @author nyoxon
+/// @date 2026
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -21,12 +28,16 @@
 #include "util/files.h"
 #include "util/unicode.h"
 
+
+/// @brief Destructor of Line callback
 static void vector_line_destroy(void* ptr)
 {
 	Line* line = (Line*)ptr;
 	line_free(line);
 }
 
+
+/// @brief Check add overflow
 static int checked_size_add(size_t a, size_t b, size_t* out)
 {
 	if (a > SIZE_MAX - b) {
@@ -38,6 +49,13 @@ static int checked_size_add(size_t a, size_t b, size_t* out)
 	return 0;
 }
 
+
+/// @brief Check alloc overflow
+///
+/// @param count Wanted allocation
+/// @param[out] bytes Result
+///
+/// @return Negative means overflow
 static int checked_u32_allocation_size(size_t count, size_t* bytes)
 {
 	if (count > SIZE_MAX / sizeof(uint32_t)) {
@@ -48,6 +66,7 @@ static int checked_u32_allocation_size(size_t count, size_t* bytes)
 	*bytes = count * sizeof(uint32_t);
 	return 0;
 }
+
 
 void file_name_free(FileName* name)
 {
@@ -63,6 +82,18 @@ void file_name_free(FileName* name)
 	name->absolute = NULL;
 }
 
+
+/// @brief Get the absolute path
+///
+/// Also try to read links.
+///
+/// This implementation may not work in all filesystems.
+///
+/// @param path Generic name
+/// @param[out] absolute Absolute pathname, pre-allocated
+/// @param absolute_size Size of the @a absolute buffer
+///
+/// @return Negative indicates failure
 static int normalize_absolute_path(
 	const char* path, char* absolute, size_t absolute_size)
 {
@@ -191,6 +222,7 @@ static int normalize_absolute_path(
 	}
 	return 0;
 }
+
 
 int file_name_prepare(const char* path, FileName* out)
 {
@@ -338,6 +370,8 @@ int file_set_name(File* file, const char* path)
 	return 0;
 }
 
+
+/// @brief Fill a @b Result with a error message
 static void set_file_name_error(Result* result, const char* operation)
 {
 	int saved_errno = errno;
@@ -424,11 +458,6 @@ const u32string* file_get_line_text_const(const File* file, size_t y)
 	return (const u32string*)&line->text;
 }
 
-Vector* file_get_line_tokens(File* file, size_t y)
-{
-	Line* line = vector_get(&file->lines, y);
-	return &line->tokens;
-}
 
 Line* file_get_line(File* file, size_t y)
 {
@@ -1687,6 +1716,7 @@ static int file_save_in_place(File* file, Result* result)
 			result, failure.type, "write", failure.saved_errno);
 	}
 
+	result_ok(result);
 	return EIE_OK;
 }
 
@@ -1746,7 +1776,6 @@ int file_save(File* file, Result* result)
 }
 
 
-/// --- FILE_CREATE_TOKENS ---
 void file_create_tokens(File* file, struct lexer* lexer)
 {
 	if (!file || !lexer) {
@@ -1759,14 +1788,14 @@ void file_create_tokens(File* file, struct lexer* lexer)
 		Line* line = vector_get(&file->lines, i);
 
 		if (i == 0) {
-			line_tokenize(line, lexer); // line.dirty = 0
+			line_tokenize_state(line, lexer); // line.dirty = 0
 			state = line->state_out;
 		}
 
 		else {
 			line->state_in = state;
 
-			line_tokenize(line, lexer); // line.dirty = 0
+			line_tokenize_state(line, lexer); // line.dirty = 0
 
 			// propagation
 			if (u32string_is_empty(&line->text)) {
@@ -1781,16 +1810,6 @@ void file_create_tokens(File* file, struct lexer* lexer)
 }
 
 
-void file_destroy_tokens(File* file)
-{
-	for (size_t i = 0; i < file->lines.size; i++) {
-		Line* line = vector_get(&file->lines, i);
-
-		// clean the vector, but keeps the destroyer
-		vector_free(&line->tokens);
-	}
-}
-
 static enum lex_state get_state_before(File* file, size_t first_dirty)
 {
 	if (first_dirty == 0) {
@@ -1803,7 +1822,167 @@ static enum lex_state get_state_before(File* file, size_t first_dirty)
 }
 
 
-/// --- FILE_RECALCULATE_TOKENS ---
+/// @brief Decides whether the lexer's resume should be called
+static void file_prepare_lexer_resume(
+	File* file, struct lexer* lexer, size_t line_index)
+{
+	enum lex_state state_in = LEX_STATE_NORMAL;
+	if (line_index > 0) {
+		const Line* prev = file_get_line(file, line_index - 1);
+		state_in = prev ? prev->state_out : LEX_STATE_NORMAL;
+	}
+
+	if (!lexer->prepare_resume || state_in == LEX_STATE_NORMAL) {
+		return;
+	}
+
+	const uint32_t* anchor = NULL;
+	size_t anchor_len = 0;
+
+	/* Find opener line: last line before line_index that transitioned into
+	 * state_in (state_out == state_in and state_in != state_in of that line).
+	 */
+	for (size_t i = line_index; i-- > 0;) {
+		const Line* line = file_get_line(file, i);
+		if (!line) {
+			break;
+		}
+		if (line->state_out == state_in && line->state_in != state_in)
+		{
+			anchor = u32string_into_ptr_const(&line->text);
+			anchor_len = u32string_size(&line->text);
+			break;
+		}
+		if (line->state_in == LEX_STATE_NORMAL &&
+			line->state_out == state_in)
+		{
+			anchor = u32string_into_ptr_const(&line->text);
+			anchor_len = u32string_size(&line->text);
+			break;
+		}
+	}
+
+	lexer->prepare_resume(lexer, state_in, anchor, anchor_len);
+}
+
+void file_prepare_tokenize_range(
+	File* file, struct lexer* lexer, size_t start_y)
+{
+	if (!file || !lexer) {
+		return;
+	}
+	if (lexer->reset) {
+		lexer->reset(lexer);
+	}
+	file_prepare_lexer_resume(file, lexer, start_y);
+}
+
+
+/// @brief Call line_tokenize for a single line
+///
+/// prepare_resume might be called
+///
+/// @param[out] tokens Array of tokens, pre-allocated
+/// @param max_tokens sizeof(tokens)
+/// @param reset_and_prepare Force calling @a reset and @a prepare
+///
+/// @return Number of tokens
+static size_t file_tokenize_line_impl(
+	File* file,
+	struct lexer* lexer,
+	size_t y,
+	struct token* tokens,
+	size_t max_tokens,
+	int reset_and_prepare)
+{
+	if (!file || !lexer || !tokens || max_tokens == 0 ||
+		y >= file->lines.size)
+	{
+		return 0;
+	}
+
+	Line* line = file_get_line(file, y);
+	if (!line) {
+		return 0;
+	}
+
+	if (reset_and_prepare) {
+		file_prepare_tokenize_range(file, lexer, y);
+	}
+
+	/* Ensure state_in is coherent with stored states (source of truth). */
+	if (y == 0) {
+		line->state_in = LEX_STATE_NORMAL;
+	}
+	else {
+		const Line* prev = file_get_line(file, y - 1);
+		line->state_in = prev ? prev->state_out : LEX_STATE_NORMAL;
+	}
+
+	size_t ntokens = 0;
+	if (!u32string_is_empty(&line->text)) {
+		ntokens = lexer->tokenize_line(
+			lexer,
+			u32string_into_ptr_const(&line->text),
+			u32string_size(&line->text),
+			tokens,
+			max_tokens,
+			line->state_in,
+			&line->state_out);
+	}
+	else {
+		line->state_out = line->state_in;
+	}
+
+	/* Keep stored states consistent with on-demand tokenization (useful for
+	 * search/random access); do not mark dirty. */
+	(void)file;
+	return ntokens;
+}
+
+size_t file_tokenize_line(
+	File* file,
+	struct lexer* lexer,
+	size_t y,
+	struct token* tokens,
+	size_t max_tokens)
+{
+	return file_tokenize_line_impl(
+		file, lexer, y, tokens, max_tokens, 1);
+}
+
+size_t file_tokenize_line_prepared(
+	File* file,
+	struct lexer* lexer,
+	size_t y,
+	struct token* tokens,
+	size_t max_tokens)
+{
+	return file_tokenize_line_impl(
+		file, lexer, y, tokens, max_tokens, 0);
+}
+
+
+/// @details
+///
+/// Even though only the tokens from visible lines are
+/// used for rendering, it's necessary to retokenize, or in this
+/// case recalculate the states of, the tokens by processing
+/// the entire file. This is because changes can occur
+/// at arbitrary positions within the file, and these
+/// changes may need to propagate throughout the rest of the file.
+///
+/// In fact, going through the entire file is the worst case
+/// scenario. The algorithm traverses the file until it
+/// encounters the first @a dirty line, then continues
+/// traversing until it determines that no further retokenization
+/// or state propagation is required, or until it reaches
+/// the end of the file.
+///
+/// The stop condition, that is, how the algorithm decides
+/// to stop depends on the result of retokenizing the current line,
+/// its @a dirty flag, its position relative to first @a dirty
+/// line, and a possible hidden state of the lexer itself.
 void file_recalculate_tokens(
 	File* file, struct lexer* lexer, ssize_t* start, ssize_t* end)
 {
@@ -1830,268 +2009,26 @@ void file_recalculate_tokens(
 		}
 	}
 
-	/*
-	There was a
-	version of this function that recalculated tokens
-	only for dirty lines; however, with the addition
-	of states, an additional step was needed.
-
-	The reason for it is simply the result of calling
-	lexer->reset() at the end of the function. The reset
-	function resets the lexer's state, meaning the lexer
-	plugin no longer knows whether it is inside a block
-	of comment, a string, etc. In my lexer implementation,
-	for the lexer to determine the current block context,
-	it needs to tokenize the line where that block begins.
-	The problem is: if you modify a line that is not the
-	start line of the block context, only that line will
-	be set as dirty, which means that the lexer will not
-	know that he is inside a context block.
-
-	For example, consider the following code:
-
-	  "
-	1:
-	2: (comment block begin)
-	3:
-	4: hello
-	5: goodbye
-	6:
-	7: (comment block end)
-	8:
-	9: hello world
-	10: goodbye world
-	  "
-
-	The first time the lexer tokenizes the file, it will
-	necessarily tokenize the line number 2, which is the
-	line where the comment block begins. During this process,
-	it will detect that it's inside a comment block and will
-	maintain this context state until it encounters the end
-	of the block, while also marking every line it encounters
-	along the way as a "comment".
-	At the end of the process, the states of each line are
-	as follows:
-
-	1: in = normal, out = normal
-	2: in = normal, out = comment
-	3: in = comment, out = comment,
-	4: in = comment, out = comment,
-	5: in = comment, out = comment,
-	6: in = comment, out = comment,
-	7: in = comment, out = normal,
-	8: in = normal, out = normal
-	9: in = normal, out = normal,
-	10: in = normal, out = normal
-
-	Now, if you only modify the line number 4, for example,
-	it will be set as dirty. However, since line 2 will not
-	be dirty, the comment state will be lost and line 4
-	will not be marked as a comment (HL_COMMENT).
-
-	The use of states resolves this problem as follows:
-	when setting line->state_in to state, which is the
-	state_out of the line immediately above the current
-	one and sending this information to the lexer via
-	tokenize_line, the lexer can use the value of
-	state_in to determine whether to treat that line
-	as part of the previous line context.
-
-	But there is still another problem. Suppose you change
-	the boundaries of the comment block somehow, for example,
-	by deleting the string that marks the end of the block.
-	By doing that, the expected result is that the rest of
-	the entire file becomes a comment. The problem is:
-	you only modified the line containing the end of the
-	comment block, which means that is the only line in
-	the file that will be marked as dirty; therefore,
-	if line.dirty is the only condition for tokenizing a line,
-	the rest of the file won't be retokenized as it should be.
-
-	How to solve that problem? After removing the end of
-	the comment block, the states will be as follow:
-
-	1: in = normal, out = normal
-	2: in = normal, out = comment
-	3: in = comment, out = comment,
-	4: in = comment, out = comment,
-	5: in = comment, out = comment,
-	6: in = comment, out = comment,
-	7: in = comment, out = comment,
-	8: in = normal, out = normal 	// not dirty
-	9: in = normal, out = normal, 	// not dirty
-	10: in = normal, out = normal 	// not dirty
-
-	Note that line8.state_in != line7.state_out, and that is
-	exactly the new condition that must be taken into consideration, ie,
-
-	actual_line.state_in != prev_line.state_out
-
-	Why that works? Note that the fundamental relationship
-	within retokenization is the fact that line->state_in becomes
-	state (prev_line.state_out); that occurs to propagate the
-	context from the previous line to the current one as
-	demonstrated in the discussion above. Therefore, the fact
-	that those values differ necessarily tells us that the
-	context from the prev line needs to be passed to the current
-	one, even though the current line is not marked as dirty.
-
-	Notice that this completely solves our problems; since
-	line8.in != line7.out, line 8 will be retokenized and marked
-	as comment:
-
-	7: in = comment, out = comment,
-	8: in = comment, out = comment,
-	9: in = normal, out = normal,
-
-	Since, line9.in != line8.out, line 9 will be retokenized and
-	marked as comment:
-
-	7: in = comment, out = comment,
-	8: in = comment, out = comment,
-	9: in = comment, out = comment,
-
-	and so on...
-
-	In words, that new condition asks: "the state this line should
-	receive is different from the state in which it was originally
-	analyzed?" If so, the line must be retokenized.
-
-	However, how does the function now know when to stop tokenizing?
-	The condition is: !dirty && old_in == line->state_in &&
-								old_out == line->state_out
-
-	That condition, in words, means: "this line has not
-	changed, the context in which it was analyzed has
-	not changed, and the context it produces has not
-	changed."
-
-	If the condition is true, we know that the context of the
-	previous line is exactly the state of the current line before.
-
-
-				 same state_out			   same state_in
-	previous_line	---->		actual_line  ---->		 no tokenization
-
-	For example, remember the first example where we modified the
-	line number 4. That line will be retokenized, but what about
-	the following lines? The states will be:
-
-	1: in = normal, out = normal
-	2: in = normal, out = comment
-	3: in = comment, out = comment,
-	4: in = comment, out = comment, // dirty
-	5: in = comment, out = comment, // not dirty
-	6: in = comment, out = comment, // not dirty
-	7: in = comment, out = normal, 	// not dirty
-	8: in = normal, out = normal 	// ..
-	9: in = normal, out = normal,
-	10: in = normal, out = normal
-
-	At the end of the tokenization of the line 4, the program will
-	check the stop condition:
-
-	line 4:
-		!dirty ? false -> continues to line 5
-
-	line 5:
-		!dirty ? true
-		old_in == line->state_in ? true
-		old_out == line->state_out ? true
-		-> stop at line 5
-
-	That means that the context of the line 4 don't need be
-	passed to the line 5, because the line 5 already has it.
-
-	Now, imagine a more complicated example which ilustrates
-	the reason (!dirty) is necessary:
-
-	  "
-	1:
-	2:
-	3:
-	4: hello
-	5: goodbye
-	6:
-	7:
-	8:
-	9: hello world
-	10: goodbye world
-	  "
-
-	Suppose that you enter a newline as follows:
-
-	  "
-	1:
-	2:
-	3:
-	4: he
-	5: llo
-	6: goodbye
-	7:
-	8:
-	9:
-	10: hello world
-	11: goodbye world
-	  "
-
-	Both lines 4 and 5 are dirty now. After line 4's tokenization
-	we'll have: old_in (NORMAL) == line->state_in (NORMAL) and
-	old_out (NORMAL) == line->state_out (NORMAL). Therefore, if
-	(!dirty) were not taken into account, the loop would terminate
-	at line 4, and line 5 would not be tokenized at all.
-
-	*/
-
-	/*
-	BUG 😠: 13/08/26
-
-	I was finally reviewing the code for the final release
-	when i stumbled upon a GAMER bug.
-
-	The bug occurs when the replace operation takes place.
-	Since that operation can modify non-contiguous lines,
-	this function's loop will not reach all the lines
-	it's supposed to reach.
-
-	Example:
-
-	10 asd
-	11 asd
-	12 very angry
-	13 asd
-
-	replace "asd" by "blablu"
-
-	10 blablu 			dirty
-	11 blablu 			dirty
-	12 very angry 		ndirty
-	13 blablue			dirty
-
-	The loop will reach line 12, see that it's not dirty and
-	that no state propagation is required; therefore, it will
-	stop there and line 13 (along with any subsequent lines)
-	will not be tokenized.
-
-	I thought of a few things to solve this:
-
-	1) a File having a flag indicator whether it was modified
-	via replace and, in that case, the first and last lines
-	that were modified
-
-	2) a File having a count of dirty lines
-
-	The recalculation loop must not stop at an unchanged line
-	when a later line is already dirty. It now records the last
-	dirty line and only applies the stop condition after reaching it.
-	*/
-
 	if (start) {
 		*start = first_dirty;
 	}
 
 	if (first_dirty >= 0) {
 		enum lex_state state = get_state_before(file, first_dirty);
+		int hidden_state = (lexer->prepare_resume != NULL);
+
+		/*
+		 * Lexers with hidden internal state (e.g. bash heredoc delimiter)
+		 * must be tokenized sequentially from a known context; nominal state
+		 * equality is not enough to skip, because hidden state may be stale.
+		 */
+		if (hidden_state) {
+			if (lexer->reset) {
+				lexer->reset(lexer);
+			}
+			file_prepare_lexer_resume(
+				file, lexer, (size_t)first_dirty);
+		}
 
 		for (size_t i = first_dirty; i < file->lines.size; i++) {
 			Line* line = file_get_line(file, i);
@@ -2101,7 +2038,8 @@ void file_recalculate_tokens(
 
 			int dirty = line->dirty;
 
-			int needs_tokenize = dirty || state != line->state_in;
+			int needs_tokenize =
+				dirty || state != line->state_in || hidden_state;
 
 			if (needs_tokenize) {
 				line->state_in = state;
@@ -2114,13 +2052,14 @@ void file_recalculate_tokens(
 					line->state_out = state;
 				}
 
-				line_tokenize(line, lexer);
+				line_tokenize_state(line, lexer);
 			}
 
 			state = line->state_out;
 
-			// stop condition
-			if (i >= (size_t)last_dirty && !dirty &&
+			// stop condition (safe only when lexer state is fully represented
+			// by lex_state; hidden-state lexers must keep scanning)
+			if (!hidden_state && i >= (size_t)last_dirty && !dirty &&
 				old_in == line->state_in &&
 				old_out == line->state_out)
 			{
@@ -2136,14 +2075,15 @@ void file_recalculate_tokens(
 			}
 		}
 
-		lexer->reset(lexer);
+		if (lexer->reset) {
+			lexer->reset(lexer);
+		}
 	}
 
 	file->has_dirty_line = 0;
 }
 
 
-/// --- FILE_INSERT_CHAR ---
 int file_insert_char(File* file, const Position pos, uint32_t c)
 {
 	Line* line = vector_get(&file->lines, pos.y);
@@ -2160,7 +2100,6 @@ int file_insert_char(File* file, const Position pos, uint32_t c)
 }
 
 
-/// --- FILE_DELETE_CHAR ---
 int file_delete_char(File* file, const Position pos)
 {
 	if (pos.x == 0) {
@@ -2182,7 +2121,6 @@ int file_delete_char(File* file, const Position pos)
 }
 
 
-/// --- FILE_INSERT_NEWLINE ---
 int file_insert_newline(
 	File* file, const Position pos, Result* result)
 {
@@ -2318,7 +2256,6 @@ int file_insert_newline(
 }
 
 
-/// --- FILE_MERGE_LINES ---
 int file_merge_lines(File* file, size_t y, Result* result)
 {
 	result_ok(result);
@@ -2394,7 +2331,10 @@ int file_merge_lines(File* file, size_t y, Result* result)
 }
 
 
-/// --- FILE_INDENT_CHAR ---
+/// @details
+///
+/// This function does not care about indentation or
+/// other possible newline behaviors.
 int file_indent_a_line(File* file, size_t y, Result* result)
 {
 	result_ok(result);
@@ -2457,7 +2397,6 @@ int file_indent_a_line(File* file, size_t y, Result* result)
 }
 
 
-/// --- FILE_INDENT_SELECTION ---
 int file_indent_selection(File* file, Selection* sel, Result* result)
 {
 	result_ok(result);
@@ -2497,7 +2436,6 @@ int file_indent_selection(File* file, Selection* sel, Result* result)
 }
 
 
-/// --- FILE_UNINDENT_LINE ---
 static size_t
 unindent_prefix_characters(File* file, const u32string* line)
 {
@@ -2550,7 +2488,6 @@ int file_unindent_a_line(File* file, size_t y, Result* result)
 }
 
 
-/// --- FILE_UNINDENT_SELECTION---
 int file_unindent_selection(
 	File* file, Selection* sel, Result* result)
 {
@@ -2611,7 +2548,6 @@ int file_unindent_selection(
 }
 
 
-/// --- FILE_MOVE_LINE_UP ---
 int file_move_line_up(File* file, size_t y, Result* result)
 {
 	result_ok(result);
@@ -2639,7 +2575,6 @@ int file_move_line_up(File* file, size_t y, Result* result)
 }
 
 
-/// --- FILE_MOVE_LINE_DOWN ---
 int file_move_line_down(File* file, size_t y, Result* result)
 {
 	result_ok(result);
@@ -2667,7 +2602,6 @@ int file_move_line_down(File* file, size_t y, Result* result)
 }
 
 
-/// --- COMMENT ---
 int file_comment_line(
 	File* file,
 	size_t y,
@@ -2873,6 +2807,11 @@ space_after_comment(File* file, size_t y, size_t comment_fmt_size)
 		line_text, indent, comment_fmt_size);
 }
 
+
+/// @details
+///
+/// It will always comment the lines, unless @b all of them
+/// are already commented.
 int file_comment_selection(
 	File* file,
 	Selection* sel,
@@ -3255,7 +3194,9 @@ int file_delete_selection(File* file, Selection* sel, Result* result)
 }
 
 
-/// --- COPY/PASTE ---
+/// @details
+///
+/// This function does not care about clipboard backends.
 int file_copy_selection(
 	const File* file,
 	Clipboard* cb,
@@ -3403,6 +3344,7 @@ int file_copy_selection(
 static int paste_inline(
 	File* file, const Clipboard* cb, Cursor* c, Result* result)
 {
+	result_ok(result);
 	Line* line = vector_get(&file->lines, c->pos.y);
 
 	if (!line) {
@@ -3424,6 +3366,7 @@ static int paste_inline(
 	c->pos.x += u32string_size(&cb->text);
 	line->dirty = 1;
 
+	result_ok(result);
 	return EIE_OK;
 }
 
@@ -3528,6 +3471,7 @@ static void finish_last_line(
 static int paste_multiline(
 	File* file, const Clipboard* cb, Cursor* c, Result* result)
 {
+	result_ok(result);
 	size_t clipboard_size = u32string_size(&cb->text);
 	size_t first_line_y = c->pos.y;
 	size_t lines_added = 0;
@@ -3567,11 +3511,14 @@ static int paste_multiline(
 
 	finish_last_line(file, start, first_line_y + lines_added, cb, c);
 
+	result_ok(result);
 	return EIE_OK;
 }
 
 
-/// --- MONSTER ---
+/// @details
+///
+/// This function does not care about clipboard backends.
 int file_paste_clipboard(
 	File* file, const Clipboard* cb, Cursor* c, Result* result)
 {
@@ -3620,7 +3567,6 @@ int file_paste_clipboard(
 }
 
 
-/// --- SELECT ---
 int file_select_line(
 	const File* file,
 	size_t y,

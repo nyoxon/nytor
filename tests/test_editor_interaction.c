@@ -3,12 +3,18 @@
 #include "editor/core/action.h"
 #include "editor/input/keyboard.h"
 #include "editor/input/mouse.h"
+#include "editor/input/input.h"
 #include "editor/render/render.h"
 #include "editor/core/history.h"
 #include "editor/core/config.h"
 #include "editor/core/editor_file.h"
+#include "editor/core/prompt.h"
+#include "plugins/plugin.h"
+#include "terminal/input.h"
+#include <dlfcn.h>
 #include <unistd.h>
 #include <string.h>
+#include <stdlib.h>
 
 static int
 capture_editor(Editor* editor, char* output, size_t capacity)
@@ -161,7 +167,7 @@ int test_editor_interaction(void)
 		editor.cursor.pos = (Position){2, 0}; /* end of cluster */
 		CHECK(
 			editor_delete_char_or_selection(
-				&editor, ' ', ' ', NULL, 0) >= 0);
+				&editor, ' ', ' ', NULL) >= 0);
 		CHECK(
 			u32string_equalu8(file_get_line_text(&ef->file, 0), "!"));
 
@@ -183,7 +189,7 @@ int test_editor_interaction(void)
 		cursor_snap_to_grapheme(
 			&editor.cursor, file_get_line_text(&ef->file, 0));
 		CHECK(editor.cursor.pos.x == 0);
-		CHECK(editor_del_from_cursor_right(&editor, NULL, 0) >= 0);
+		CHECK(editor_del_from_cursor_right(&editor, NULL) >= 0);
 		CHECK(
 			u32string_equalu8(file_get_line_text(&ef->file, 0), ""));
 	}
@@ -216,6 +222,119 @@ int test_editor_interaction(void)
 	strip_csi(render_output, plain_output);
 	CHECK(strstr(plain_output, "alXpha") != NULL);
 	CHECK(strstr(plain_output, "beta") != NULL);
+
+	/* RenderNeed / prompt rendering: prompt-local input should request
+	 * prompt-only redraw; non-local should request editor redraw. */
+	{
+		prompt_init(&editor.status_bar, PROMPT_FIND, PT_INTERACTIVE);
+		RenderNeed need = RENDER_EDITOR;
+		struct event ev = {0};
+		ev.type = EVENT_KEY;
+		ev.key = (struct normal_key){'a', 0};
+		CHECK(editor_handle_input(&editor, ev, &need) == 1);
+		CHECK(need == RENDER_PROMPT);
+		CHECK(editor.status_bar.active);
+		CHECK(u32string_equalu8(&editor.status_bar.buf, "a"));
+
+		ev.key = (struct normal_key){ARROW_LEFT, 0};
+		need = RENDER_EDITOR;
+		CHECK(editor_handle_input(&editor, ev, &need) == 1);
+		CHECK(need == RENDER_PROMPT);
+		CHECK(editor.status_bar.cursor.pos.x == 0);
+
+		/* prompt draw should keep the interactive cursor owned by prompt */
+		FILE* cap = tmpfile();
+		CHECK(cap != NULL);
+		fflush(stdout);
+		int saved = dup(STDOUT_FILENO);
+		CHECK(saved >= 0);
+		CHECK(dup2(fileno(cap), STDOUT_FILENO) >= 0);
+		editor_render(&editor);
+		fflush(stdout);
+		CHECK(dup2(saved, STDOUT_FILENO) >= 0);
+		close(saved);
+		fseek(cap, 0, SEEK_SET);
+		char outbuf[4096];
+		size_t n = fread(outbuf, 1, sizeof(outbuf) - 1, cap);
+		outbuf[n] = '\0';
+		fclose(cap);
+		/* interactive prompt should end with cursor visible at prompt row */
+		CHECK(strstr(outbuf, "\033[?25h") != NULL);
+		CHECK(strstr(outbuf, "\033[24;") != NULL);
+
+		/* Find/quit key deactivates find prompt; that requires full editor redraw */
+		ev.key = (struct normal_key){'f', KEY_MOD_CTRL}; /* ACTION_FIND default */
+		need = RENDER_PROMPT;
+		CHECK(editor_handle_input(&editor, ev, &need) == 1);
+		CHECK(need == RENDER_EDITOR);
+		CHECK(!editor.status_bar.active);
+	}
+
+	/* Search/match/block use on-demand tokenization (no stored line tokens). */
+	{
+		void* handle = dlopen("build/plugins/lexers/c/c_lexer.so", RTLD_NOW | RTLD_LOCAL);
+		CHECK(handle != NULL);
+		plugin_init_t init;
+		void* sym = dlsym(handle, "plugin_init");
+		memcpy(&init, &sym, sizeof(init));
+		CHECK(init != NULL);
+		const struct language_plugin* plugin = init();
+		CHECK(plugin && plugin->create_lexer);
+		editor_get_actual_file(&editor)->lexer = plugin->create_lexer();
+		editor_get_actual_file(&editor)->language = plugin;
+
+		/* rebuild file content */
+		for (size_t i = 0; i < ef->file.lines.size; i++) {
+			Line* oldl = vector_get(&ef->file.lines, i);
+			line_free(oldl);
+		}
+		ef->file.lines.size = 0;
+		Line a = line_with_text(u32string_from("int main() {"));
+		Line b = line_with_text(u32string_from("  printf(\"hello\");"));
+		Line c = line_with_text(u32string_from("  return 0;"));
+		Line d = line_with_text(u32string_from("}"));
+		file_push(&ef->file, &a);
+		file_push(&ef->file, &b);
+		file_push(&ef->file, &c);
+		file_push(&ef->file, &d);
+		editor_get_actual_file(&editor)->tokenized = 0;
+		editor_file_create_tokens(editor_get_actual_file(&editor));
+
+		u32string pat = u32string_from("return");
+		editor.cursor.pos = POS_ZERO;
+		CHECK(editor_find_next_pattern_match(&editor, (Position){0,0}, &pat, 1) == 1);
+		CHECK(editor.sel.active);
+		CHECK(editor.sel.start.y == 2 && editor.sel.start.x == 2);
+		CHECK(editor.sel.end.y == 2 && editor.sel.end.x == 8);
+		u32string_free(&pat);
+
+		/* match should select next occurrence/pattern behavior; at least not crash */
+		editor.cursor.pos = (Position){0,0};
+		editor.sel.active = 0;
+		pat = u32string_from("int");
+		CHECK(editor_find_next_pattern_match(&editor, (Position){0,0}, &pat, 1) == 1);
+		u32string_free(&pat);
+
+		/* block match on braces */
+		editor.cursor.pos = (Position){12, 0}; /* on { */
+		CHECK(editor_find_actual_block(&editor) == 1);
+		CHECK(editor.cursor.pos.y == 3 && editor.cursor.pos.x == 0);
+
+		/* find from inside string should ignore delimiter-like chars in tokens */
+		editor.cursor.pos = (Position){10, 1}; /* inside "hello" */
+		/* just ensure call is safe */
+		(void)editor_find_actual_block(&editor);
+
+		if (editor_get_actual_file(&editor)->lexer &&
+			editor_get_actual_file(&editor)->lexer->destroy)
+		{
+			editor_get_actual_file(&editor)->lexer->destroy(
+				editor_get_actual_file(&editor)->lexer);
+		}
+		editor_get_actual_file(&editor)->lexer = NULL;
+		editor_get_actual_file(&editor)->language = NULL;
+		dlclose(handle);
+	}
 
 	/* Regression: horizontal clipping must keep columns aligned when a tab or
 	 * wide character crosses the left edge. */

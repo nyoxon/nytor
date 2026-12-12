@@ -258,8 +258,7 @@ void editor_select_word(Editor* editor)
 
 // --- COPY AND PASTE ---
 
-int editor_copy_selection(
-	Editor* editor, Result* result, int show_error)
+int editor_copy_selection(Editor* editor, Result* result)
 {
 	int ret = EIE_OK;
 	result_ok(result);
@@ -287,10 +286,6 @@ int editor_copy_selection(
 				result_reason(result));
 		}
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, result_reason(result), PT_INFO);
-		}
 
 		return ret;
 	}
@@ -307,10 +302,7 @@ int editor_copy_selection(
 ///
 /// Operates only when the content is not empty
 int editor_insert_clipboard(
-	Editor* editor,
-	const Clipboard* cb,
-	Result* result,
-	int show_error)
+	Editor* editor, const Clipboard* cb, Result* result)
 {
 	result_ok(result);
 	if (editor_get_actual_file(editor)->readonly) {
@@ -319,10 +311,6 @@ int editor_insert_clipboard(
 			ERROR_FILE_READ_ONLY,
 			"editor_insert_clipboard: file is read-only");
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, PROMPT_READONLY, PT_INFO);
-		}
 
 		return EIE_NOT_FATAL_ERROR;
 	}
@@ -353,12 +341,6 @@ int editor_insert_clipboard(
 				"editor_insert_clipboard: "
 				"failed to paste clipboard");
 
-			if (show_error && result) {
-				prompt_init(
-					&editor->status_bar,
-					result_reason(result),
-					PT_INFO);
-			}
 
 			return ret;
 		}
@@ -395,8 +377,7 @@ int editor_insert_clipboard(
 }
 
 
-int editor_paste_clipboard(
-	Editor* editor, Result* result, int show_error)
+int editor_paste_clipboard(Editor* editor, Result* result)
 {
 	result_ok(result);
 
@@ -406,10 +387,6 @@ int editor_paste_clipboard(
 			ERROR_FILE_READ_ONLY,
 			"editor_paste_clipboard: file is read-only");
 
-		if (show_error && result) {
-			prompt_init(
-				&editor->status_bar, PROMPT_READONLY, PT_INFO);
-		}
 
 		return EIE_NOT_FATAL_ERROR;
 	}
@@ -421,8 +398,7 @@ int editor_paste_clipboard(
 
 	int ret = EIE_OK;
 
-	ret = editor_insert_clipboard(
-		editor, &editor->cb, result, show_error);
+	ret = editor_insert_clipboard(editor, &editor->cb, result);
 
 	if (ret < 0) {
 		log_write(

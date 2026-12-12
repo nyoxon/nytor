@@ -162,6 +162,16 @@ get_file_candidates(Vector* candidates, const u32string* string)
 		return;
 	}
 
+	int fd = dirfd(dir); // closedir() will close it
+
+	if (fd < 0) {
+		closedir(dir);
+		free(filename);
+		free(dirname);
+
+		return;
+	}
+
 	struct dirent* entry;
 	const uint32_t* prefix = u32string_into_ptr_const(string);
 	size_t prefix_size = u32string_size(string);
@@ -203,8 +213,7 @@ get_file_candidates(Vector* candidates, const u32string* string)
 			struct stat entry_stat;
 			int is_directory = entry->d_type == DT_DIR ||
 				(entry->d_type == DT_UNKNOWN &&
-				 fstatat(dirfd(dir), entry->d_name, &entry_stat, 0) ==
-					 0 &&
+				 fstatat(fd, entry->d_name, &entry_stat, 0) == 0 &&
 				 S_ISDIR(entry_stat.st_mode));
 			if (is_directory) {
 				u32string_push(&name, U'/');

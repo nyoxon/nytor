@@ -1561,7 +1561,6 @@ static size_t c_tokenize_line(
 		if (i + 1 < len && line[i] == U'/' && line[i + 1] == U'/') {
 			tokens[ntokens++] = (struct token){HL_COMMENT, i, len};
 
-			first_token = 0;
 			break;
 		}
 

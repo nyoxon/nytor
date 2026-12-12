@@ -68,7 +68,7 @@ def send_text(master, text):
 		time.sleep(0.01)
 
 
-def run_editor(binary, home, target, writable_target, readonly_target):
+def run_editor(binary, home, target, writable_target, readonly_target, code_target):
 	child, master = pty.fork()
 	if child == 0:
 		env = os.environ.copy()
@@ -151,6 +151,30 @@ def run_editor(binary, home, target, writable_target, readonly_target):
 				os.waitpid(child, 0)
 				return False, "openr allowed a write to the read-only file"
 
+		# Command-driven edit flow: open file, goto, replace, save.
+		os.write(master, b"\x0e")  # Ctrl+N
+		drain_output(master, 0.1)
+		send_text(master, f"open {code_target}")
+		os.write(master, b"\r")
+		drain_output(master, 0.3)
+		os.write(master, b"\x0e")
+		drain_output(master, 0.1)
+		send_text(master, "goto 2")
+		os.write(master, b"\r")
+		drain_output(master, 0.2)
+		os.write(master, b"\x0e")
+		drain_output(master, 0.1)
+		send_text(master, "replace return break")
+		os.write(master, b"\r")
+		drain_output(master, 0.3)
+		os.write(master, b"\x13")
+		drain_output(master, 0.3)
+		with open(code_target, "rb") as stream:
+			if stream.read() != b"int main() {\n  break 0;\n}\n":
+				os.kill(child, signal.SIGKILL)
+				os.waitpid(child, 0)
+				return False, "command flow (open/goto/replace/save) produced unexpected content"
+
 		os.write(master, b"\x11")
 
 		exit_code, exit_output = wait_for_exit(master, child, 5)
@@ -196,20 +220,23 @@ def main():
 		target = os.path.join(home, "document.txt")
 		writable_target = os.path.join(home, "writable.txt")
 		readonly_target = os.path.join(home, "readonly.txt")
+		code_target = os.path.join(home, "code.c")
 		with open(target, "wb"):
 			pass
 		with open(writable_target, "wb") as stream:
 			stream.write(b"writable")
 		with open(readonly_target, "wb") as stream:
 			stream.write(b"readonly")
+		with open(code_target, "wb") as stream:
+			stream.write(b"int main() {\n  return 0;\n}\n")
 
 		passed, reason = run_editor(
-			binary, home, target, writable_target, readonly_target)
+			binary, home, target, writable_target, readonly_target, code_target)
 		if not passed:
 			print(f"FAIL editor PTY smoke test: {reason}", file=sys.stderr)
 			return 1
 
-	print("PASS editor PTY flow: undo/redo, save, open, openr, read-only")
+	print("PASS editor PTY flow: undo/redo, save, open, openr, read-only, goto/replace")
 	return 0
 
 

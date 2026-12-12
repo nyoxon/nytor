@@ -11,10 +11,13 @@
 //   it is ERROR_OK with reason == NULL for success or no-op, and has a
 //   non-ERROR_OK type for failure. reason is owned and NUL-terminated when
 //   present; its allocation is best-effort, so it may be NULL on failure.
-// - The caller initializes Result with result_init() before first use.
+// - The caller initializes Result with result_init() before first use and
+//   owns/releases it with result_free() (or replaces it through helpers).
+// - The called function that accepts Result * (the operation) must normalize
+//   it for that operation: result_ok() on success/no-op, or
+//   result_set_error()/result_set_reason() on failure. This makes Result
+//   reuse safe across calls.
 // - A NULL Result * must not change operation status or behavior.
-// - The caller owns Result.reason and releases it with result_free() or
-//   replaces it through the Result helpers.
 //
 // Example:
 //   Result result;

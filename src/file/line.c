@@ -3,7 +3,6 @@
 void line_init(Line* line)
 {
 	line->text = u32string_new();
-	vector_init(&line->tokens, sizeof(struct token), NULL);
 
 	line->dirty = 1;
 
@@ -14,7 +13,6 @@ void line_init(Line* line)
 void line_free(Line* line)
 {
 	u32string_free(&line->text);
-	vector_free(&line->tokens);
 
 	line->dirty = 0;
 	line->state_in = LEX_STATE_NORMAL;
@@ -43,25 +41,16 @@ size_t line_size(const Line* line)
 	return u32string_size(&line->text);
 }
 
-size_t line_tokens_size(const Line* line)
+void line_tokenize_state(Line* line, struct lexer* lexer)
 {
-	return line->tokens.size;
-}
+	struct token tokens[MAX_LINE_TOKENS];
 
-void line_tokenize(Line* line, struct lexer* lexer)
-{
 	if (u32string_is_empty(&line->text)) {
-		vector_free(&line->tokens);
 		line->dirty = 0;
 		return;
 	}
 
-	Vector line_tokens;
-	vector_init(&line_tokens, sizeof(struct token), NULL);
-
-	struct token tokens[MAX_LINE_TOKENS];
-
-	size_t ntokens = lexer->tokenize_line(
+	lexer->tokenize_line(
 		lexer,
 		u32string_into_ptr_const(&line->text),
 		u32string_size(&line->text),
@@ -70,12 +59,6 @@ void line_tokenize(Line* line, struct lexer* lexer)
 		line->state_in,
 		&line->state_out);
 
-	for (size_t j = 0; j < ntokens; j++) {
-		vector_push(&line_tokens, &tokens[j]);
-	}
-
-	vector_free(&line->tokens);
-	line->tokens = line_tokens;
 	line->dirty = 0; // important
 }
 
@@ -83,7 +66,6 @@ void line_tokenize(Line* line, struct lexer* lexer)
 void line_clone(const Line* src, Line* dst)
 {
 	u32string_cloner(&src->text, &dst->text);
-	vector_cloner(&src->tokens, &dst->tokens);
 
 	dst->state_in = src->state_in;
 	dst->state_out = src->state_out;

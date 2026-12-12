@@ -9,7 +9,9 @@
 
 typedef struct {
 	const char* name;
-	const char* description;
+	const char* usage;
+	const char* summary;
+	const char* details;
 } cmd;
 
 int editor_handle_cmd(Editor* editor, const u32string* u32_cmd);

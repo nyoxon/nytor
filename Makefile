@@ -1,4 +1,4 @@
-VERSION = 1.3.1
+VERSION = 1.4.0
 PACKAGE = nyt
 PACKAGE_DIR = package
 DEB_PATH = $(PACKAGE)_$(VERSION)_amd64.deb
@@ -251,7 +251,7 @@ deb: sync-version $(TARGET)
 	dpkg-deb --build --root-owner-group $(PACKAGE_DIR) $(PACKAGE)_$(VERSION)_amd64.deb
 
 clean:
-	rm -rf $(BIN_DIR) $(TARGET) $(TARGET_DEBUG) $(TARGET_SANITIZE) $(PACKAGE_DIR) $(DEB_PATH) debug.ny
+	rm -rf $(BIN_DIR) $(TARGET) $(TARGET_DEBUG) $(TARGET_SANITIZE) $(PACKAGE_DIR) $(DEB_PATH) debug.ny dist
 
 
 
